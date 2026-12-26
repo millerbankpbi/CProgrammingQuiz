@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firewall Run C++</title>
+<meta name="claude:search" content="เกมควิซทบทวน C++ สำหรับเล่นพร้อมกันทั้งห้องเรียน ครูเปิดห้องและฉายโจทย์บนจอ นักเรียนเข้าด้วยรหัสห้องแล้วตอบจากมือถือ ห้องต้องได้คะแนนรวม 75% จึงผ่านด่าน ถ้าไม่ผ่านมีรอบแก้ตัว ธีมอาร์เคดแฮกเกอร์ 4 ด่าน 40 ข้อ คล้ายเกมควิซกลุ่มแบบสดและเกมบอสร่วมกัน">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;700;800&family=Noto+Sans+Thai:wght@400;600&family=JetBrains+Mono:wght@500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one dark arcade stage. Host = projector (2 columns: question | options), student = phone (single column). Hard offset shadows, flat colour, one loud thing: the CREW POWER meter. */
+:root{
+  --bg:#0e0b1e; --bg2:#15112c; --panel:#1b1638; --panel2:#262050; --line:#3b3375; --ink:#f4f1ff; --mute:#a9a3d6;
+  --pink:#ff4d8d; --cyan:#3ee6ff; --yellow:#ffd84d; --violet:#9b7bff; --ok:#3ddc97; --bad:#ff5a5f;
+  --shadow:#05030f;
+  --f-disp:'Kanit','Noto Sans Thai',system-ui,sans-serif; --f-body:'Noto Sans Thai','Kanit',system-ui,sans-serif;
+  --f-pix:'Press Start 2P',ui-monospace,monospace; --f-mono:'JetBrains Mono',ui-monospace,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.45;overflow-x:hidden;
+  background-image:radial-gradient(circle at 12% -10%,#2a1f6a55,transparent 45%),radial-gradient(circle at 100% 110%,#ff4d8d22,transparent 40%);
+  background-attachment:fixed}
+body.host{font-size:clamp(15px,1.45vw,26px)}
+body.stu{font-size:clamp(15px,4.3vw,18px)}
+button{font:inherit;color:inherit;cursor:pointer}
+h1,h2,h3,p{margin:0}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+code{font-family:var(--f-mono);background:#0b0818;border:1px solid var(--line);padding:0 .3em;border-radius:5px;font-size:.92em;color:var(--cyan)}
+.pix{font-family:var(--f-pix);letter-spacing:.02em;text-transform:uppercase}
+.disp{font-family:var(--f-disp);font-weight:800}
+.mute{color:var(--mute)}
+#app{min-height:100%;display:flex;flex-direction:column}
+
+/* ---------- shared pieces ---------- */
+.btn{border:3px solid var(--shadow);background:var(--panel2);color:var(--ink);border-radius:.8em;padding:.6em 1.1em;font-family:var(--f-disp);font-weight:700;font-size:1em;
+  box-shadow:0 .28em 0 var(--shadow);transition:transform .08s,box-shadow .08s,filter .15s}
+.btn:hover{filter:brightness(1.12)}
+.btn:active{transform:translateY(.22em);box-shadow:0 .06em 0 var(--shadow)}
+.btn.pri{background:var(--pink);color:#1b0510}
+.btn.go{background:var(--yellow);color:#241a00}
+.btn.cy{background:var(--cyan);color:#021a20}
+.btn.ghost{background:transparent;border-color:var(--line);box-shadow:none;color:var(--mute);font-weight:500}
+.btn.big{font-size:1.35em;padding:.7em 1.5em}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.card{background:var(--panel);border:3px solid var(--line);border-radius:1em;box-shadow:0 .35em 0 var(--shadow);padding:1em 1.2em}
+.chip{display:inline-flex;align-items:center;gap:.4em;background:var(--panel2);border:2px solid var(--line);border-radius:999px;padding:.12em .75em;font-size:.82em;white-space:nowrap}
+.chip.me{border-color:var(--cyan);color:var(--cyan)}
+.chip.bot{border-style:dashed;color:var(--mute)}
+.badge{font-family:var(--f-pix);font-size:.55em;padding:.45em .6em;border-radius:.4em;border:2px solid currentColor;letter-spacing:.04em}
+.lv-E{color:var(--ok)} .lv-M{color:var(--yellow)} .lv-H{color:var(--pink)}
+.err{background:#3a0f1c;border:2px solid var(--bad);border-radius:.7em;padding:.5em .9em;color:#ffd5d8;font-size:.9em}
+.note{background:#1d1840;border:2px dashed var(--line);border-radius:.7em;padding:.5em .9em;color:var(--mute);font-size:.9em}
+input[type=text],input[type=number],select{font:inherit;color:var(--ink);background:#0b0818;border:3px solid var(--line);border-radius:.7em;padding:.55em .8em;width:100%;min-width:0}
+input:focus-visible,select:focus-visible{border-color:var(--cyan);outline:none}
+label.f{display:grid;gap:.3em;font-size:.85em;color:var(--mute)}
+
+/* ---------- HUD ---------- */
+.hud{display:flex;align-items:center;gap:.7em;padding:.7em 1.1em;background:var(--bg2);border-bottom:3px solid var(--shadow);flex-wrap:wrap}
+.hud .brand{font-family:var(--f-pix);font-size:.62em;color:var(--pink);margin-right:auto}
+.hud .sp{flex:1}
+.stagechip{font-family:var(--f-disp);font-weight:700;color:var(--yellow)}
+.codechip{font-family:var(--f-pix);font-size:.8em;background:var(--yellow);color:#241a00;border:3px solid var(--shadow);border-radius:.5em;padding:.3em .6em;box-shadow:0 .2em 0 var(--shadow)}
+.timer{font-family:var(--f-pix);font-size:1.2em;min-width:2.6em;text-align:right}
+.timer.low{color:var(--bad);animation:blink .6s steps(2) infinite}
+@keyframes blink{50%{opacity:.35}}
+.tbar{height:.5em;background:#0b0818;border-bottom:3px solid var(--shadow)}
+.tbar i{display:block;height:100%;background:var(--cyan);transition:width .25s linear}
+.tbar.low i{background:var(--bad)}
+
+/* ---------- crew power meter ---------- */
+.meter{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.8em;padding:.55em 1.1em;background:var(--bg)}
+.meter .mlab{font-family:var(--f-pix);font-size:.55em;color:var(--mute)}
+.mbar{position:relative;margin-bottom:1em;height:1.55em;border:3px solid var(--shadow);border-radius:.5em;background:#0b0818;box-shadow:inset 0 0 0 2px var(--line);overflow:visible}
+.mfill{position:absolute;left:0;top:0;bottom:0;border-radius:.3em;background:repeating-linear-gradient(115deg,var(--pink) 0 .7em,#ff7aa8 .7em 1.4em);transition:width 1s cubic-bezier(.2,.8,.2,1)}
+.mfill.pass{background:repeating-linear-gradient(115deg,var(--ok) 0 .7em,#7af0bf .7em 1.4em)}
+.mpass{position:absolute;top:-.35em;bottom:-.35em;width:4px;background:var(--yellow);box-shadow:0 0 0 2px var(--shadow);transform:translateX(-2px)}
+.mpass em{position:absolute;top:100%;left:50%;transform:translateX(-50%);font-style:normal;font-family:var(--f-pix);font-size:.5em;color:var(--yellow);white-space:nowrap;margin-top:.5em}
+.mnum{font-family:var(--f-pix);font-size:.7em;min-width:7em;text-align:right}
+
+/* ---------- landing / join ---------- */
+.center{flex:1;display:grid;place-items:center;padding:1.2em}
+.hero{display:grid;gap:1.1em;max-width:34em;width:100%;text-align:center}
+.logo{font-family:var(--f-pix);font-size:clamp(26px,9vw,54px);line-height:1.15;color:var(--ink);text-shadow:.07em .07em 0 var(--pink),.14em .14em 0 var(--shadow)}
+.logo span{color:var(--cyan)}
+.tag{color:var(--mute);font-size:1em}
+.stack{display:grid;gap:.8em;align-content:start}
+.joinbox{display:grid;gap:.9em;text-align:left}
+.codein{font-family:var(--f-pix);font-size:1.5em;text-transform:uppercase;text-align:center;letter-spacing:.25em}
+
+/* ---------- host lobby ---------- */
+.lobby{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:1.2em;padding:1.2em;flex:1;align-content:start}
+.bigcode{font-family:var(--f-pix);font-size:clamp(30px,5vw,84px);color:var(--yellow);text-shadow:.06em .06em 0 var(--shadow);letter-spacing:.12em;text-align:center;padding:.3em 0}
+.setrow{display:grid;grid-template-columns:repeat(3,1fr);gap:.8em}
+.roster{display:flex;flex-wrap:wrap;gap:.45em;max-height:38vh;overflow:auto;align-content:flex-start}
+.count{font-family:var(--f-pix);font-size:1.1em;color:var(--cyan)}
+
+/* ---------- intro / stage cards ---------- */
+.intro{flex:1;display:grid;place-items:center;padding:1.2em}
+.introcard{max-width:40em;width:100%;text-align:center;display:grid;gap:1em}
+.stno{font-family:var(--f-pix);font-size:.8em;color:var(--pink)}
+.stname{font-family:var(--f-pix);font-size:clamp(22px,4.5vw,64px);line-height:1.2;text-shadow:.06em .06em 0 var(--shadow)}
+.facts{display:flex;gap:.6em;justify-content:center;flex-wrap:wrap}
+.replist{display:flex;gap:.4em;justify-content:center;flex-wrap:wrap}
+
+/* ---------- question ---------- */
+.qwrap{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:1em;padding:1em 1.1em;align-items:start}
+.qhead{display:flex;gap:.6em;align-items:center;flex-wrap:wrap;margin-bottom:.6em}
+.qtext{font-family:var(--f-disp);font-weight:700;font-size:1.45em;line-height:1.3;text-wrap:balance}
+.codewrap{margin-top:.8em}
+pre.code{margin:0;background:#080614;border:3px solid var(--line);border-radius:.8em;padding:.8em 1em;overflow:auto;font-family:var(--f-mono);font-size:1.02em;line-height:1.5;box-shadow:0 .3em 0 var(--shadow);tab-size:4}
+pre.code.long{font-size:.9em}
+.k{color:#ff7ab0}.s{color:#ffe08a}.n{color:#8fe9ff}.c{color:#7f78b0;font-style:italic}.p{color:#b69cff}
+.inp{margin-top:.6em;font-size:.85em;color:var(--mute)}
+.inp pre{display:inline;font-family:var(--f-mono);color:var(--cyan);white-space:pre-wrap;margin:0}
+.opts{display:grid;gap:.6em}
+.opt{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.8em;background:var(--panel);border:3px solid var(--line);border-radius:.9em;padding:.55em .8em;text-align:left;box-shadow:0 .3em 0 var(--shadow);min-height:3.2em;position:relative;overflow:hidden;width:100%}
+.opt .ltr{display:grid;place-items:center;width:2em;height:2em;border-radius:.5em;border:3px solid var(--shadow);font-family:var(--f-pix);font-size:.85em;color:#10081f}
+.o0 .ltr{background:var(--cyan)}.o1 .ltr{background:var(--yellow)}.o2 .ltr{background:var(--pink)}.o3 .ltr{background:var(--violet)}
+.otx{font-size:1.08em;line-height:1.35;white-space:pre-line;overflow-wrap:anywhere}
+.otx.mono{font-family:var(--f-mono);font-size:1em}
+.opt .cnt{font-family:var(--f-pix);font-size:.7em;color:var(--mute);min-width:1.8em;text-align:right}
+.opt .bar{position:absolute;left:0;bottom:0;height:.3em;background:var(--mute);opacity:.6}
+button.opt:hover{border-color:var(--cyan)}
+button.opt:active{transform:translateY(.2em);box-shadow:0 .1em 0 var(--shadow)}
+.opt.picked{border-color:var(--cyan);background:#183049}
+.opt.good{border-color:var(--ok);background:#12362c;animation:pop .45s ease-out}
+.opt.good .cnt{color:var(--ok)}
+.opt.wrong{border-color:var(--bad);background:#3a1620}
+.opt.dim{opacity:.5}
+.opt .mark{font-family:var(--f-pix);font-size:.8em}
+@keyframes pop{0%{transform:scale(.97)}60%{transform:scale(1.025)}100%{transform:scale(1)}}
+.waitbox{margin-top:.8em;display:grid;gap:.5em}
+.pbar{height:.7em;background:#0b0818;border:2px solid var(--line);border-radius:999px;overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--ok);transition:width .3s}
+.who{display:flex;flex-wrap:wrap;gap:.3em;max-height:5.5em;overflow:hidden}
+.why{margin-top:.8em;border-color:var(--cyan)}
+.why h3{font-family:var(--f-pix);font-size:.6em;color:var(--cyan);margin-bottom:.5em}
+.why p{font-size:1.02em;line-height:1.55}
+.verdict{display:flex;align-items:center;gap:.7em;margin-top:.6em;flex-wrap:wrap}
+.verdict b{font-family:var(--f-disp);font-size:1.15em}
+
+/* ---------- controls ---------- */
+.ctl{display:flex;gap:.7em;align-items:center;padding:.7em 1.1em;background:var(--bg2);border-top:3px solid var(--shadow);flex-wrap:wrap;position:sticky;bottom:0;z-index:6;margin-top:auto}
+.ctl .sp{flex:1}
+.row{display:flex;gap:.7em;align-items:center;flex-wrap:wrap}
+
+/* ---------- stage end / final ---------- */
+.endwrap{flex:1;display:grid;gap:1em;padding:1.1em;align-content:start;max-width:78em;width:100%;margin:0 auto}
+.verd{font-family:var(--f-pix);font-size:clamp(20px,4vw,52px);line-height:1.2;text-shadow:.06em .06em 0 var(--shadow);text-align:center}
+.verd.ok{color:var(--ok)} .verd.no{color:var(--bad)}
+.bigpct{font-family:var(--f-pix);font-size:clamp(30px,6vw,84px);text-align:center;text-shadow:.06em .06em 0 var(--shadow)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1em}
+.tbl{width:100%;border-collapse:collapse;font-size:.95em}
+.tbl th,.tbl td{text-align:left;padding:.35em .5em;border-bottom:2px solid var(--line)}
+.tbl th{font-family:var(--f-pix);font-size:.55em;color:var(--mute);font-weight:400}
+.rank{display:grid;gap:.4em;margin:0;padding:0;list-style:none}
+.rank li{display:grid;grid-template-columns:2em 1fr auto;gap:.6em;align-items:center;background:var(--panel2);border:2px solid var(--line);border-radius:.6em;padding:.3em .7em}
+.rank li:nth-child(1){border-color:var(--yellow)}
+.rank .no{font-family:var(--f-pix);font-size:.7em;color:var(--yellow)}
+.rank .xp{font-family:var(--f-pix);font-size:.7em;color:var(--cyan)}
+.hbar{display:grid;grid-template-columns:minmax(8em,14em) 1fr 3.4em;gap:.6em;align-items:center;font-size:.92em}
+.hbar .t{height:.9em;background:#0b0818;border:2px solid var(--line);border-radius:999px;overflow:hidden}
+.hbar .t i{display:block;height:100%}
+.hbar .v{font-family:var(--f-pix);font-size:.65em;text-align:right}
+.mini{font-size:.82em;color:var(--mute)}
+.copybox{width:100%;min-height:9em;font-family:var(--f-mono);font-size:.8em;background:#0b0818;color:var(--ink);border:3px solid var(--line);border-radius:.7em;padding:.6em}
+canvas#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50}
+
+/* ---------- student ---------- */
+.stu .wrap{width:100%;max-width:34em;margin:0 auto;display:flex;flex-direction:column;flex:1}
+.stu .hud{padding:.55em .9em;position:sticky;top:0;z-index:5}
+.stu .meter{padding:.45em .9em;gap:.5em;grid-template-columns:1fr auto}
+.stu .meter .mlab{display:none}
+.stu .mnum{min-width:0}
+.stu .qwrap{display:block;padding:.8em .9em 1.6em}
+.stu .qtext{font-size:1.18em}
+.stu pre.code{font-size:.82em;padding:.6em .7em}
+.stu .opts{margin-top:.9em}
+.stu .opt{min-height:3.6em;padding:.5em .7em}
+.stu .otx{font-size:1em}
+.stu .stuwait{display:grid;gap:.8em;padding:1em .9em;align-content:start}
+.xpbadge{font-family:var(--f-pix);font-size:.6em;color:var(--cyan)}
+.combo{font-family:var(--f-pix);font-size:.55em;color:var(--yellow)}
+.gain{font-family:var(--f-pix);font-size:1.15em;color:var(--cyan)}
+.lock{display:flex;align-items:center;gap:.6em;font-family:var(--f-disp);font-weight:700;color:var(--cyan)}
+.spin{width:1.1em;height:1.1em;border:3px solid var(--line);border-top-color:var(--cyan);border-radius:50%;animation:rot .9s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+
+@media (max-width:900px){
+  .qwrap{grid-template-columns:1fr}
+  .lobby{grid-template-columns:1fr}
+  .two{grid-template-columns:1fr}
+  .hbar{grid-template-columns:1fr 3.4em}
+  .hbar .t{grid-column:1/-1;order:3}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+
+</style>
+</head>
+<body class="stu">
+<div id="app"></div>
+<script>
+'use strict';
+/* ===== Firewall Run · core: data, helpers, room wrapper ===== */
+const BANK = [{"id":1,"s":1,"lv":"E","tp":"base","q":"ไฟล์ hello.cpp ต้องผ่านขั้นตอนใดก่อน จึงจะรันเป็นโปรแกรมได้?","code":"","inp":"","mono":false,"t":25,"w":"C++ แปลทั้งไฟล์เป็นภาษาเครื่อง (hello.exe) ก่อนรัน และตรวจไวยากรณ์ไปด้วย ถ้ามี error จะยังไม่ได้ไฟล์ที่รันได้","o":["ถูกแปลเป็นภาษาเครื่อง (0 กับ 1) โดยคอมไพเลอร์","ถูกอ่านทีละบรรทัดโดยเบราว์เซอร์","ถูกบีบอัดเป็นไฟล์ .zip","ไม่ต้องผ่านอะไร เปิดรันได้เลย"],"a":0},{"id":2,"s":1,"lv":"E","tp":"base","q":"โปรแกรม C++ เริ่มทำงานที่ฟังก์ชันใด?","code":"","inp":"","mono":true,"t":25,"w":"`int main() { }` คือจุดเริ่มต้น โปรแกรมเริ่มทำงานจากบรรทัดแรกในปีกกาของ main","o":["start","main","cout","include"],"a":1},{"id":3,"s":1,"lv":"E","tp":"base","q":"โค้ดนี้แสดงผลอะไรบนหน้าจอ?","code":"cout \u003c\u003c 3 + 4 \u003c\u003c endl;\ncout \u003c\u003c \"3 + 4\" \u003c\u003c endl;","inp":"","mono":true,"t":35,"w":"`3 + 4` ที่ไม่มีเครื่องหมายคำพูดคือการคำนวณ ได้ 7 แต่ `\"3 + 4\"` ในเครื่องหมายคำพูดคือข้อความ พิมพ์ตามตัวอักษร","o":["3 + 4\n7","7\n7","7\n3 + 4","3 + 4\n3 + 4"],"a":2},{"id":4,"s":1,"lv":"E","tp":"base","q":"โค้ดนี้แสดงผลอะไร?","code":"// cout \u003c\u003c \"A\" \u003c\u003c endl;\ncout \u003c\u003c \"B\" \u003c\u003c endl;\n/* cout \u003c\u003c \"C\" \u003c\u003c endl; */","inp":"","mono":true,"t":35,"w":"ข้อความหลัง `//` และข้อความระหว่าง `/* */` เป็น comment คอมพิวเตอร์ข้าม เหลือเฉพาะคำสั่งที่ไม่ถูกครอบ","o":["A\nB","B\nC","B","A\nB\nC"],"a":2},{"id":5,"s":1,"lv":"E","tp":"var","q":"โค้ดนี้แสดงผลอะไร?","code":"int a = 5;\na = a + 1;\ncout \u003c\u003c a;","inp":"","mono":false,"t":35,"w":"`=` ไม่ใช่ 'เท่ากับ' แต่คือคำสั่ง 'เขียนค่าทางขวาลงช่องทางซ้าย' อ่าน a (5) บวก 1 แล้วเขียนกลับลง a จึงได้ 6","o":["5","51","เกิด error เพราะ a ไม่เท่ากับ a + 1","6"],"a":3},{"id":6,"s":1,"lv":"E","tp":"var","q":"ข้อมูลแบบใดควรเก็บด้วยตัวแปรชนิด double?","code":"","inp":"","mono":false,"t":25,"w":"double เก็บเลขทศนิยม (แม่นยำราว 15 หลัก) ส่วน char เก็บอักขระ 1 ตัว, bool เก็บจริง/เท็จ, string เก็บข้อความ","o":["ตัวอักษรเดี่ยว เช่น 'A'","ค่าจริงหรือเท็จ เช่น true","ข้อความ เช่น \"Bank\"","ค่าเฉลี่ยคะแนน เช่น 82.33"],"a":3},{"id":7,"s":1,"lv":"M","tp":"base","q":"ผู้ใช้พิมพ์ 3 กด Enter แล้วพิมพ์ 4 กด Enter โปรแกรมนี้แสดงอะไร?","code":"int a, b;\ncin >> a >> b;\ncout \u003c\u003c a + b;","inp":"3\n4\n","mono":false,"t":50,"w":"cin ข้ามช่องว่างและการขึ้นบรรทัดให้เอง จึงอ่าน a = 3 และ b = 4 ได้ แล้ว a + b = 7 (บวกเลข ไม่ใช่ต่อข้อความ)","o":["7","34","3","error เพราะต้องพิมพ์ 2 ค่าในบรรทัดเดียว"],"a":0},{"id":8,"s":1,"lv":"M","tp":"var","q":"โค้ดนี้เกิดอะไรขึ้น?","code":"const int maxScore = 100;\nmaxScore = 120;\ncout \u003c\u003c maxScore;","inp":"","mono":false,"t":50,"w":"const ล็อกค่าไว้ ห้ามเขียนทับ คอมไพเลอร์จะแจ้ง error ตั้งแต่ก่อนรันโปรแกรม จึงใช้กับค่าที่ไม่ควรเปลี่ยน เช่น คะแนนเต็ม","o":["พิมพ์ 120","พิมพ์ 100","พิมพ์ 220","คอมไพล์ไม่ผ่าน เพราะ const เปลี่ยนค่าไม่ได้"],"a":3},{"id":9,"s":1,"lv":"M","tp":"var","q":"กำหนด int x = 50000; และ long long y = 50000; ข้อใดถูกต้อง?","code":"","inp":"","mono":false,"t":40,"w":"int เก็บได้ราว ±2,147,483,647 แต่ 50000 × 50000 = 2,500,000,000 เกินช่วง จึงล้น (ผลไม่รับประกัน) ส่วน long long เก็บได้ถึงราว 9.2 × 10¹⁸ ดูขอบเขตในโจทย์ก่อนเลือกชนิดเสมอ","o":["x * x และ y * y ได้ 2500000000 เหมือนกันทั้งคู่","x * x ได้ 2500000000 แต่ y * y เกินช่วง","ทั้ง x * x และ y * y เกินช่วง ผลไม่แน่นอนทั้งคู่","y * y ได้ 2500000000 ถูกต้อง แต่ x * x เกินช่วงของ int ผลลัพธ์ไม่แน่นอน"],"a":3},{"id":10,"s":1,"lv":"M","tp":"base","q":"ผู้ใช้พิมพ์ Nina Wong (เว้นวรรคกลาง) แล้วกด Enter โปรแกรมแสดงอะไร?","code":"string name;\ncin >> name;\ncout \u003c\u003c \"Hi \" \u003c\u003c name;","inp":"Nina Wong\n","mono":true,"t":50,"w":"cin >> อ่านถึงช่องว่างแล้วหยุด จึงได้แค่ Nina ถ้าอยากอ่านทั้งบรรทัดต้องใช้ getline(cin, name)","o":["Hi Nina Wong","Hi Nina","Hi Wong","Hi "],"a":1},{"id":11,"s":2,"lv":"E","tp":"op","q":"โค้ดนี้แสดงผลอะไร?","code":"cout \u003c\u003c 17 / 5 \u003c\u003c \" \" \u003c\u003c 17 % 5;","inp":"","mono":true,"t":35,"w":"int หาร int ได้ผลหารเป็นจำนวนเต็ม (ตัดเศษทิ้ง) 17 / 5 = 3 ส่วน % ให้เศษ 17 % 5 = 2 (17 = 5 × 3 + 2)","o":["3.4 2","3 3","3 2","2 3"],"a":2},{"id":12,"s":2,"lv":"E","tp":"op","q":"โค้ดนี้แสดงผลอะไร?","code":"cout \u003c\u003c 2 + 3 * 4;","inp":"","mono":true,"t":35,"w":"คูณทำก่อนบวก: 3 * 4 = 12 แล้ว 2 + 12 = 14 ลำดับการคำนวณ: ( ) → * / % → + −","o":["20","14","24","9"],"a":1},{"id":13,"s":2,"lv":"E","tp":"op","q":"โค้ดนี้แสดงผลอะไร?","code":"cout \u003c\u003c 7.0 / 2;","inp":"","mono":true,"t":35,"w":"มีทศนิยมอย่างน้อยหนึ่งฝั่ง ผลหารจึงเป็นทศนิยม 7.0 / 2 = 3.5 (ถ้าเป็น 7 / 2 จะได้ 3)","o":["3.5","3","4","2"],"a":0},{"id":14,"s":2,"lv":"E","tp":"op","q":"ข้อใดเขียน √(x² + y²) เป็น C++ ได้ถูกต้อง (include \u003ccmath> แล้ว)?","code":"","inp":"","mono":true,"t":25,"w":"ต้องเขียน * ทุกครั้งที่คูณ (x² เขียนเป็น x*x) และใช้ sqrt() จาก \u003ccmath> ส่วน ^ ใน C++ ไม่ใช่ยกกำลัง แต่เป็น XOR ระดับบิต","o":["sqrt(x*x + y*y)","sqrt(x² + y²)","√(x^2 + y^2)","sqrt(x y + x y)"],"a":0},{"id":15,"s":2,"lv":"M","tp":"op","q":"โค้ดนี้แสดงผลอะไร?","code":"int x = 5;\nint y = x++;\ncout \u003c\u003c x \u003c\u003c \" \" \u003c\u003c y;","inp":"","mono":true,"t":50,"w":"x++ ส่งค่าเดิม (5) ให้ y ก่อน แล้วค่อยเพิ่ม x เป็น 6 จึงได้ x = 6 และ y = 5","o":["5 6","6 6","6 5","5 5"],"a":2},{"id":16,"s":2,"lv":"M","tp":"op","q":"โค้ดนี้แสดงผลอะไร?","code":"int x = 5;\nx += 3;\nx *= 2;\ncout \u003c\u003c x;","inp":"","mono":true,"t":50,"w":"x += 3 คือ x = x + 3 → 8 จากนั้น x *= 2 คือ x = x * 2 → 16 ทำทีละบรรทัดตามลำดับ ไม่ใช่ 5 + 3 * 2","o":["11","13","8","16"],"a":3},{"id":17,"s":2,"lv":"M","tp":"op","q":"โค้ดนี้แสดงผลอะไร?","code":"int a = 80, b = 75, c = 92;\ncout \u003c\u003c (a + b + c) / 3;","inp":"","mono":true,"t":50,"w":"ผลรวม 247 เป็น int หารด้วย 3 (int) จึงตัดเศษทิ้งได้ 82 ถ้าอยากได้ทศนิยมให้หารด้วย 3.0 หรือแปลงชนิดเป็น double ก่อน","o":["82.33","82","82.3333","83"],"a":1},{"id":18,"s":2,"lv":"M","tp":"cond","q":"โค้ดนี้แสดงผลอะไร?","code":"cout \u003c\u003c (10 > 3 && 2 > 5) \u003c\u003c \" \";\ncout \u003c\u003c (7 % 2 == 1 || 8 \u003c 2);","inp":"","mono":true,"t":50,"w":"&& ต้องจริงทั้งคู่: 10 > 3 จริง แต่ 2 > 5 เท็จ → 0 ส่วน || จริงอย่างน้อยหนึ่งฝั่ง: 7 % 2 == 1 จริง → 1 (จริงแสดงเป็น 1 เท็จเป็น 0)","o":["1 0","1 1","0 0","0 1"],"a":3},{"id":19,"s":2,"lv":"M","tp":"var","q":"โค้ดนี้แสดงผลอะไร?","code":"char c = 'A';\nc = c + 2;\ncout \u003c\u003c c;","inp":"","mono":true,"t":50,"w":"ตัวอักษรเก็บเป็นรหัส ASCII: 'A' คือ 65 บวก 2 ได้ 67 ซึ่งเป็นรหัสของ 'C' เมื่อเก็บกลับในตัวแปร char จึงพิมพ์เป็นตัวอักษร C","o":["A2","67","B","C"],"a":3},{"id":20,"s":2,"lv":"H","tp":"var","q":"โค้ดนี้แสดงผลอะไร?","code":"cout \u003c\u003c 'a' + 1 \u003c\u003c \" \"\n     \u003c\u003c (char)('a' + 1);","inp":"","mono":true,"t":70,"w":"'a' + 1 เป็นการบวกจำนวนเต็ม (รหัสของ 'a' คือ 97) ได้ 98 ส่วน (char) แปลงผลบวกกลับเป็นตัวอักษร จึงได้ b","o":["b b","98 98","98 b","b 98"],"a":2},{"id":21,"s":3,"lv":"E","tp":"cond","q":"โค้ดนี้มีบั๊กอะไร (ต้องการตรวจว่า score เท่ากับ 100)?","code":"int score;\ncin >> score;\nif (score = 100)\n    cout \u003c\u003c \"Perfect!\";","inp":"50\n","mono":false,"t":35,"w":"`if (score = 100)` เขียนค่า 100 ลง score แล้วเงื่อนไขเป็นจริงเสมอ ต้องเขียน `==` เพื่อเปรียบเทียบ","o":["ลืม ; ท้ายบรรทัด if","ใช้ = (เขียนค่า) แทน == (เปรียบเทียบ)","ต้องเปลี่ยน cin เป็น cout","ไม่มีบั๊ก"],"a":1},{"id":22,"s":3,"lv":"E","tp":"loop","q":"โค้ดนี้เกิดอะไรขึ้น?","code":"int i = 1;\nwhile (i \u003c= 5) {\n    cout \u003c\u003c i \u003c\u003c \" \";\n}","inp":"","mono":false,"t":35,"w":"ลืมปรับค่า i (i++) ในลูป เงื่อนไข i \u003c= 5 จึงเป็นจริงตลอด วนไม่รู้จบ กด Ctrl + C เพื่อหยุด","o":["พิมพ์ 1 2 3 4 5","พิมพ์ 1 ซ้ำไม่หยุด (ลูปไม่รู้จบ)","พิมพ์ 1 รอบเดียวแล้วจบ","คอมไพล์ไม่ผ่าน"],"a":1},{"id":23,"s":3,"lv":"E","tp":"cond","q":"โค้ดนี้แสดงผลอะไร?","code":"int day = 2;\nswitch (day) {\n    case 1: cout \u003c\u003c \"Mon\"; break;\n    case 2: cout \u003c\u003c \"Tue\"; break;\n    default: cout \u003c\u003c \"?\";\n}","inp":"","mono":true,"t":35,"w":"switch เทียบ day กับแต่ละ case: ตรง case 2 จึงพิมพ์ Tue แล้ว break ออกจาก switch","o":["Mon","?","Tue","TueMon"],"a":2},{"id":24,"s":3,"lv":"M","tp":"cond","q":"โค้ดนี้แสดงผลอะไร?","code":"int s = 78;\nif (s >= 80)      cout \u003c\u003c \"A\";\nelse if (s >= 75) cout \u003c\u003c \"B+\";\nelse if (s >= 70) cout \u003c\u003c \"B\";\nelse              cout \u003c\u003c \"C\";","inp":"","mono":true,"t":50,"w":"else if ไล่จากบนลงล่าง เจอเงื่อนไขแรกที่เป็นจริง (78 >= 75) ก็ทำแล้วข้ามที่เหลือทั้งหมด จึงไม่พิมพ์ B","o":["B","B+","B+B","A"],"a":1},{"id":25,"s":3,"lv":"M","tp":"cond","q":"โค้ดนี้แสดงผลอะไร?","code":"int day = 2;\nswitch (day) {\n    case 1: cout \u003c\u003c \"Mon \"; break;\n    case 2: cout \u003c\u003c \"Tue \";\n    case 3: cout \u003c\u003c \"Wed \"; break;\n    default: cout \u003c\u003c \"?\";\n}","inp":"","mono":true,"t":50,"w":"case 2 ไม่มี break จึงไหลต่อไปทำ case 3 (Wed) จนเจอ break นี่คือเหตุผลที่ต้องใส่ break ทุก case","o":["Tue","Tue Wed ?","Wed","Tue Wed"],"a":3},{"id":26,"s":3,"lv":"M","tp":"cond","q":"โค้ดนี้แสดงผลอะไร?","code":"int x = 5;\nif (x > 10)\n    cout \u003c\u003c \"A\";\n    cout \u003c\u003c \"B\";","inp":"","mono":false,"t":50,"w":"if ที่ไม่มี { } คุมแค่คำสั่งเดียวที่ตามมา (cout \u003c\u003c \"A\") ส่วน cout \u003c\u003c \"B\" อยู่นอก if จึงทำงานเสมอ ควรใส่ { } ทุกครั้ง","o":["AB","B","A","ไม่พิมพ์อะไรเลย"],"a":1},{"id":27,"s":3,"lv":"M","tp":"ctrl","q":"โค้ดนี้แสดงผลอะไร?","code":"for (int i = 1; i \u003c= 5; i++) {\n    if (i == 3) continue;\n    if (i == 5) break;\n    cout \u003c\u003c i \u003c\u003c \" \";\n}","inp":"","mono":true,"t":50,"w":"i = 3: continue ข้ามรอบนี้ ไม่พิมพ์ ส่วน i = 5: break ออกจากลูปก่อนพิมพ์ จึงพิมพ์เฉพาะ 1 2 4","o":["1 2 4","1 2 4 5","1 2","1 2 3 4"],"a":0},{"id":28,"s":3,"lv":"M","tp":"loop","q":"โค้ดนี้แสดงผลอะไร?","code":"int n = 0;\ndo {\n    cout \u003c\u003c \"X\";\n    n++;\n} while (n \u003c 0);","inp":"","mono":false,"t":50,"w":"do-while ทำก่อนแล้วค่อยตรวจเงื่อนไขท้ายลูป จึงทำอย่างน้อย 1 รอบเสมอ ส่วน while จะตรวจก่อนและอาจไม่ทำเลย","o":["ไม่พิมพ์อะไรเลย","X วนไม่หยุด","คอมไพล์ไม่ผ่าน","X"],"a":3},{"id":29,"s":3,"lv":"H","tp":"loop","q":"โค้ดนี้แสดงผลอะไร?","code":"int c = 0;\nfor (int i = 0; i \u003c 3; i++);\n{\n    c++;\n}\ncout \u003c\u003c c;","inp":"","mono":true,"t":70,"w":"`;` ท้าย for ทำให้ลูปวนคำสั่งว่างเปล่า 3 รอบ แล้วบล็อก { c++; } ถูกทำครั้งเดียวหลังลูปจบ จึงได้ 1 ห้ามใส่ ; ท้าย for ( )","o":["3","1","0","2"],"a":1},{"id":30,"s":3,"lv":"H","tp":"trace","q":"โค้ดนี้แสดงผลอะไร?","code":"int x = 1, cnt = 0;\nwhile (x \u003c 50) {\n    x *= 3;\n    cnt++;\n}\ncout \u003c\u003c x \u003c\u003c \" \" \u003c\u003c cnt;","inp":"","mono":true,"t":70,"w":"ไล่ทีละรอบ: x = 3 (cnt 1), 9 (2), 27 (3), 81 (4) พอ x = 81 เงื่อนไข x \u003c 50 เป็นเท็จ จึงออกลูปพร้อมพิมพ์ 81 4 ต้องไล่ค่าตามลำดับ ห้ามคิดข้ามรอบ","o":["27 3","81 3","81 4","50 4"],"a":2},{"id":31,"s":4,"lv":"E","tp":"arr","q":"int a[5]; ช่องแรกและช่องสุดท้ายที่ใช้ได้คือข้อใด?","code":"","inp":"","mono":true,"t":25,"w":"index เริ่มที่ 0 ช่องสุดท้ายคือ n − 1 = 4 การเข้า a[5] คือเกินขอบ ผลลัพธ์ไม่แน่นอน","o":["a[0] และ a[4]","a[1] และ a[5]","a[0] และ a[5]","a[1] และ a[4]"],"a":0},{"id":32,"s":4,"lv":"E","tp":"trace","q":"ต้องการหยิบหลักหน่วยของ n (เช่น 2569 → 9) ใช้นิพจน์ใด?","code":"","inp":"","mono":true,"t":25,"w":"% 10 ได้เศษจากการหารด้วย 10 คือหลักหน่วย ส่วน / 10 ตัดหลักหน่วยทิ้ง (2569 / 10 = 256) สองตัวนี้ใช้สลับกันเพื่อแยกหลัก","o":["n % 10","n / 10","n % 2","n * 10"],"a":0},{"id":33,"s":4,"lv":"E","tp":"nest","q":"โค้ดนี้พิมพ์ * ทั้งหมดกี่ตัว?","code":"for (int i = 1; i \u003c= 3; i++)\n    for (int j = 1; j \u003c= 4; j++)\n        cout \u003c\u003c \"*\";","inp":"","mono":false,"t":35,"w":"ลูปในวนครบ 4 รอบ ต่อลูปนอก 1 รอบ ลูปนอกมี 3 รอบ รวม 3 × 4 = 12 ครั้ง","o":["7","3","12","4"],"a":2},{"id":34,"s":4,"lv":"M","tp":"trace","q":"โค้ดนี้แสดงผลอะไร?","code":"int n = 10, sum = 0, cnt = 0;\nfor (int i = 1; i \u003c= n; i++) {\n    sum += i;\n    if (i % 3 == 0) cnt++;\n}\ncout \u003c\u003c sum \u003c\u003c \" \" \u003c\u003c cnt;","inp":"","mono":true,"t":50,"w":"sum เก็บผลรวม 1 ถึง 10 = 55 (ตัวสะสม) ส่วน cnt นับเลขที่หาร 3 ลงตัว คือ 3, 6, 9 จึงได้ 3 (ตัวนับ) ทั้งคู่ประกาศนอกลูป ค่าจึงไม่ถูกล้าง","o":["55 3","55 10","45 3","10 3"],"a":0},{"id":35,"s":4,"lv":"M","tp":"nest","q":"โค้ดนี้แสดงผลอะไร?","code":"for (int i = 1; i \u003c= 3; i++) {\n    for (int j = 1; j \u003c= i; j++)\n        cout \u003c\u003c j;\n    cout \u003c\u003c endl;\n}","inp":"","mono":true,"t":50,"w":"ลูปในวิ่ง j = 1 ถึง i แถวที่ 1 มี 1 ตัว แถวที่ 2 มี 2 ตัว ... และพิมพ์ j (ไม่ใช่ i) จึงได้ 1, 12, 123 (ถ้าพิมพ์ i จะได้ 1, 22, 333)","o":["1\n12\n123","123\n123\n123","1\n22\n333","123\n12\n1"],"a":0},{"id":36,"s":4,"lv":"M","tp":"arr","q":"โค้ดนี้แสดงผลอะไร?","code":"int h[5] = {4, 9, 2, 7, 5};\nint sum = 0, mx = h[0];\nfor (int i = 0; i \u003c 5; i++) {\n    sum += h[i];\n    if (h[i] > mx) mx = h[i];\n}\ncout \u003c\u003c sum \u003c\u003c \" \" \u003c\u003c mx;","inp":"","mono":true,"t":50,"w":"วนอ่าน array รอบเดียวได้ทั้งผลรวมและค่ามากสุด: 4 + 9 + 2 + 7 + 5 = 27 ส่วน mx เริ่มที่ h[0] แล้วอัปเดตเมื่อเจอค่ามากกว่า จึงได้ 9","o":["27 4","27 9","9 27","22 9"],"a":1},{"id":37,"s":4,"lv":"M","tp":"trace","q":"โค้ดนี้แสดงผลอะไร?","code":"int n = 1204, r = 0;\nwhile (n > 0) {\n    r = r * 10 + n % 10;\n    n /= 10;\n}\ncout \u003c\u003c r;","inp":"","mono":true,"t":50,"w":"ไล่ทีละรอบ: r = 4 (n = 120) → r = 40 (n = 12) → r = 402 (n = 1) → r = 4021 (n = 0 ออกลูป) ทุกรอบหยิบหลักขวาของ n มาต่อท้าย r","o":["0421","421","4021","1204"],"a":2},{"id":38,"s":4,"lv":"H","tp":"ctrl","q":"ตรวจจำนวนเฉพาะ โดยตั้งเงื่อนไขลูปเป็น i * i \u003c n (ไม่มี =) ถ้า n = 49 โปรแกรมจะได้ผลอย่างไร?","code":"long long n = 49;\nbool prime = (n >= 2);\nfor (long long i = 2; i * i \u003c n; i++) {\n    if (n % i == 0) {\n        prime = false;\n        break;\n    }\n}\ncout \u003c\u003c (prime ? \"PRIME\" : \"NOT PRIME\");","inp":"","mono":false,"t":70,"w":"49 = 7 × 7 ต้องตรวจถึง i = 7 พอดี แต่ i * i \u003c n หยุดที่ i = 6 (7 × 7 ไม่น้อยกว่า 49) จึงพลาด ต้องใช้ i * i \u003c= n เพราะตัวหารที่ต้องตรวจรวมค่า √n ด้วย","o":["NOT PRIME (ถูกต้อง)","วนไม่รู้จบ","PRIME (ผิด เพราะไม่ได้ตรวจ i = 7)","คอมไพล์ไม่ผ่าน"],"a":2},{"id":39,"s":4,"lv":"H","tp":"arr","q":"โค้ดนี้แสดงผลอะไร?","code":"int cnt[6] = {0};\nint d[7] = {2, 5, 2, 3, 5, 5, 0};\nfor (int i = 0; i \u003c 7; i++)\n    cnt[d[i]]++;\ncout \u003c\u003c cnt[5] \u003c\u003c \" \" \u003c\u003c cnt[2] \u003c\u003c \" \" \u003c\u003c cnt[4];","inp":"","mono":true,"t":70,"w":"ใช้ค่าที่อ่านได้เป็นเลขช่อง: เจอ 5 สามครั้ง → cnt[5] = 3, เจอ 2 สองครั้ง → cnt[2] = 2, ไม่เคยเจอ 4 → cnt[4] = 0","o":["2 3 0","3 2 1","1 3 0","3 2 0"],"a":3},{"id":40,"s":4,"lv":"H","tp":"nest","q":"โค้ดนี้แสดงผลอะไร?","code":"int c = 0;\nfor (int i = 1; i \u003c= 3; i++) {\n    for (int j = 1; j \u003c= 3; j++) {\n        if (j == 2) continue;\n        if (i == j) break;\n        c++;\n    }\n}\ncout \u003c\u003c c;","inp":"","mono":true,"t":70,"w":"break ออกเฉพาะลูปที่ครอบมัน (ลูป j) ไม่ใช่ลูป i: i = 1 ชน i == j ที่ j = 1 → break (c = 0) / i = 2 นับที่ j = 1 และ j = 3 (c = 2) / i = 3 นับที่ j = 1 แล้ว break ที่ j = 3 (c = 3)","o":["3","4","5","2"],"a":0}];
+const BY_ID = Object.fromEntries(BANK.map(q => [q.id, q]));
+const STAGES = [
+  { no: 1, name: 'BOOT UP',   th: 'เริ่มระบบ',          desc: 'โครงสร้างโปรแกรม · ตัวแปร · ชนิดข้อมูล · รับค่า' },
+  { no: 2, name: 'COMPUTE',   th: 'คำนวณ',              desc: 'ตัวดำเนินการ · / และ % · แปลงชนิด · ตรรกะ' },
+  { no: 3, name: 'DECIDE',    th: 'ตัดสินใจและวนซ้ำ',    desc: 'if · switch · while · for · do-while · break · continue' },
+  { no: 4, name: 'DEEP LOOP', th: 'ลูปลึกและ array',     desc: 'ตัวสะสม · แยกหลัก · ลูปซ้อน · array · จำนวนเฉพาะ' }
+];
+STAGES.forEach(s => { s.qs = BANK.filter(q => q.s === s.no).map(q => q.id); });
+const TOPICS = {
+  base: 'พื้นฐานโปรแกรม', var: 'ตัวแปรและชนิดข้อมูล', op: 'ตัวดำเนินการ', cond: 'เงื่อนไข if / switch / ตรรกะ',
+  loop: 'ลูป while / for / do-while', ctrl: 'break / continue / flag', trace: 'ไล่ค่า ตัวสะสม แยกหลัก', nest: 'ลูปซ้อน', arr: 'array'
+};
+const LVL = { E: { th: 'ง่าย', en: 'EASY' }, M: { th: 'กลาง', en: 'MID' }, H: { th: 'ยาก', en: 'HARD' } };
+const LETTERS = 'ABCD';
+
+const $ = (s, r) => (r || document).querySelector(s);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const NSK = k => (window.__FR_NS || '') + k;   // namespace hook, only used by tests that share one browser profile
+const LS = {
+  get(k) { try { return JSON.parse(localStorage.getItem(NSK(k))); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(NSK(k), JSON.stringify(v)); } catch (e) { /* storage may be blocked */ } },
+  del(k) { try { localStorage.removeItem(NSK(k)); } catch (e) { /* ignore */ } }
+};
+
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'style') e.style.cssText = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, '');
+    else e.setAttribute(k, v);
+  }
+  for (const c of kids.flat(2)) {
+    if (c == null || c === false) continue;
+    e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  return e;
+}
+function rich(text) {            // `code` -> <code>; everything else stays text
+  const f = document.createDocumentFragment();
+  String(text).split('`').forEach((part, i) => {
+    if (!part) return;
+    if (i % 2) f.append(h('code', null, part)); else f.append(part);
+  });
+  return f;
+}
+const KW = new Set('int double float char bool long short unsigned string const if else for while do switch case default break continue return true false using namespace void'.split(' '));
+const FN = new Set('cout cin endl sqrt pow getline setw fixed setprecision'.split(' '));
+function codeEl(src) {
+  const re = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b\d+(?:\.\d+)?(?:LL)?\b)|([A-Za-z_][A-Za-z_0-9]*)/g;
+  const pre = h('pre', { class: 'code' + (src.split('\n').length > 7 ? ' long' : '') });
+  const code = document.createElement('code');
+  code.style.cssText = 'background:none;border:0;padding:0;color:inherit;font-size:1em';
+  let last = 0, m;
+  while ((m = re.exec(src))) {
+    if (m.index > last) code.append(src.slice(last, m.index));
+    let cls = null;
+    if (m[1]) cls = 'c'; else if (m[2]) cls = 's'; else if (m[3]) cls = 'n';
+    else if (KW.has(m[4])) cls = 'k'; else if (FN.has(m[4])) cls = 'p';
+    if (cls) { const sp = document.createElement('span'); sp.className = cls; sp.textContent = m[0]; code.append(sp); }
+    else code.append(m[0]);
+    last = re.lastIndex;
+  }
+  if (last < src.length) code.append(src.slice(last));
+  pre.append(code);
+  return pre;
+}
+function cleanName(s) {      // the room runtime rejects control / format / private-use characters in any string we send
+  return String(s == null ? '' : s).replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Cn}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 14);
+}
+function rid(n) { const c = 'abcdefghijkmnpqrstuvwxyz23456789'; let s = ''; for (let i = 0; i < n; i++) s += c[Math.floor(Math.random() * c.length)]; return s; }
+function genCode() { const ch = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += ch[Math.floor(Math.random() * ch.length)]; return s; }
+function fmtTime(s) { s = Math.max(0, Math.ceil(s)); return s; }
+
+/* seeded shuffle so the whole class sees the same new order in a retry round */
+function hashStr(s) { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return x >>> 0; }
+function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function makeOrd(code, si, att, qid, prevSlot) {          // ord[slot] = original option index
+  if (att === 0) return [0, 1, 2, 3];
+  const q = BY_ID[qid];
+  for (let k = 0; k < 30; k++) {
+    const r = mulberry(hashStr(code + '|' + si + '|' + att + '|' + qid + '|' + k));
+    const p = [0, 1, 2, 3];
+    for (let i = 3; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+    if (p.indexOf(q.a) !== prevSlot && p.some((v, i) => v !== i)) return p;
+  }
+  return [3, 2, 1, 0];
+}
+
+/* ===== room wrapper (Claude `room` capability: presence + admin-only events) ===== */
+const RT = { room: null, ok: false, err: '', emitErr: '' };
+async function connectRoom(code) {
+  RT.room = null; RT.ok = false; RT.err = '';
+  try {
+    if (!window.claude || typeof window.claude.use !== 'function') { RT.err = 'ไม่พบระบบห้องออนไลน์'; return null; }
+    let r = await window.claude.use('room');
+    if (!r) { RT.err = 'เชื่อมต่อห้องออนไลน์ไม่ได้'; return null; }
+    RT.room = r; RT.ok = true;
+    return r;
+  } catch (e) { RT.err = String((e && e.message) || e); return null; }
+}
+function readPeers(list) {                // runtime gives { peers: [{ peer, isMe, guest, presence }], joined, left, updated }
+  const arr = list && Array.isArray(list.peers) ? list.peers : Array.isArray(list) ? list : Object.values(list || {});
+  const out = [];
+  for (const p of arr) {
+    if (!p || typeof p !== 'object') continue;
+    let st = p;
+    for (const k of ['state', 'presence', 'data']) if (p[k] && typeof p[k] === 'object' && p[k].pid) { st = p[k]; break; }
+    if (st && st.pid && st.role) out.push({ st, guest: !!p.guest });
+  }
+  return out;
+}
+function unwrapMsg(m) {
+  if (!m || typeof m !== 'object') return null;
+  if (m.k === 'g') return m;
+  for (const k of ['data', 'payload', 'detail']) if (m[k] && m[k].k === 'g') return m[k];
+  return null;
+}
+async function emitG(S) {
+  if (!RT.room) return;
+  try { await RT.room.emit('g', S); if (RT.emitErr) { RT.emitErr = ''; if (typeof onEmitErr === 'function') onEmitErr(); } }
+  catch (e) { RT.emitErr = String((e && e.message) || e); if (typeof onEmitErr === 'function') onEmitErr(); }
+}
+
+/* ===== confetti (one burst, canvas, respects reduced motion) ===== */
+function confetti() {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let cv = $('#fx'); if (cv) cv.remove();
+  cv = h('canvas', { id: 'fx' }); document.body.append(cv);
+  const ctx = cv.getContext('2d'); const W = cv.width = innerWidth, H = cv.height = innerHeight;
+  const cols = ['#ff4d8d', '#3ee6ff', '#ffd84d', '#9b7bff', '#3ddc97'];
+  const ps = Array.from({ length: 120 }, () => ({ x: W / 2, y: H * 0.35, vx: (Math.random() - .5) * 16, vy: -Math.random() * 14 - 4, s: 6 + Math.random() * 8, c: cols[Math.floor(Math.random() * 5)], r: Math.random() * 6, vr: (Math.random() - .5) * .4 }));
+  let t = 0;
+  (function f() {
+    ctx.clearRect(0, 0, W, H); t++;
+    for (const p of ps) { p.vy += .35; p.x += p.vx; p.y += p.vy; p.r += p.vr; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore(); }
+    if (t < 110) requestAnimationFrame(f); else cv.remove();
+  })();
+}
+
+/* ===== Firewall Run · host (teacher / projector) ===== */
+let G = null;          // authoritative game state, lives in the teacher's page
+let V = {};            // refs to live DOM bits of the current host screen
+let SEQ = 0, HTIMER = null, HBT = null, BOTT = [];
+const FAST = () => (window.__FR_FAST ? 0.06 : 1);   // test hook only
+const BOTNAMES = ['Byte', 'Pixel', 'Loop', 'Debug', 'Array', 'Cache', 'Stack', 'Heap', 'Node', 'Ping', 'Ctrl', 'Sudo', 'Null', 'Void', 'Main', 'Cout', 'Shift', 'Tab', 'Alt', 'Kernel'];
+
+function mount(...nodes) { $('#app').replaceChildren(...nodes); }
+function newGame() {
+  return {
+    code: genCode(), n: 30, pass: 75, tm: 1, started: false, roster: {},
+    si: 0, att: 0, queue: [], qi: 0, phase: 'lobby', qseq: 0, ord: [0, 1, 2, 3], slot: {},
+    qstart: 0, qlen: 0, cur: { a: {}, at: {} }, ok: {}, first: {}, xp: {}, gain: {}, streak: {}, ts: {},
+    hist: [], firstPct: {}, rv: null, se: null, sc: {}, prevPct: 0, savedAt: Date.now()
+  };
+}
+function saveHost() { if (G) { G.savedAt = Date.now(); LS.set('fr_host', G); } }
+function rosterIds() { return Object.keys(G.roster); }
+function okCount(qid) { const m = G.ok[qid] || {}; return Object.keys(m).filter(p => G.roster[p]).length; }
+function stageOk(si) { return STAGES[si].qs.reduce((s, qid) => s + okCount(qid), 0); }
+function stageTotal(si) { return rosterIds().length * STAGES[si].qs.length; }
+function pctNow() { const t = stageTotal(G.si); return t ? stageOk(G.si) / t * 100 : 0; }
+function needPts(si) { return Math.ceil(G.pass * stageTotal(si) / 100); }
+
+async function hostOpen(resume) {
+  G = resume || newGame();
+  document.body.className = 'host';
+  mount(h('div', { class: 'center' }, h('div', { class: 'card lock' }, h('i', { class: 'spin' }), 'กำลังเปิดห้อง ' + G.code + ' …')));
+  const r = await connectRoom(G.code);
+  if (r) { try { r.onPeers(onPeers); } catch (e) { RT.err = 'onPeers: ' + e; } }
+  clearInterval(HTIMER); HTIMER = setInterval(hostTick, 250);
+  clearInterval(HBT); HBT = setInterval(pub, 1000);
+  renderHost(); pub(); saveHost();
+}
+function hostLeave() {
+  clearInterval(HTIMER); clearInterval(HBT); clearBots();
+  try { RT.room && RT.room.leave && RT.room.leave(); } catch (e) { /* ignore */ }
+  RT.room = null; G = null;
+}
+
+/* ---------- presence in: students join + answer ---------- */
+function onPeers(list) {
+  if (!G) return;
+  const ps = readPeers(list); let changed = false; const seen = {};
+  for (const { st } of ps) {
+    if (st.role !== 'p' || st.room !== G.code) continue;
+    seen[st.pid] = 1;
+    if (!G.started) {
+      const nm = cleanName(st.name); if (!nm) continue;
+      if (!G.roster[st.pid] && rosterIds().length < 60) {
+        let name = nm, k = 2;
+        while (rosterIds().some(p => G.roster[p].name === name)) name = nm.slice(0, 12) + ' ' + (k++);
+        G.roster[st.pid] = { name }; changed = true;
+      }
+    } else if (G.phase === 'q' && G.roster[st.pid]) {
+      if (st.k === G.qseq && Number.isInteger(st.c) && st.c >= 0 && st.c < 4 && G.cur.a[st.pid] === undefined) {
+        G.cur.a[st.pid] = st.c; G.cur.at[st.pid] = clamp(Number(st.ts) || 0, 0, G.qlen * 1000); changed = true;
+      }
+    }
+  }
+  if (!G.started) for (const pid of rosterIds()) if (!G.roster[pid].bot && !seen[pid]) { delete G.roster[pid]; changed = true; }
+  if (changed) onHostChange();
+}
+function onHostChange() {
+  saveHost();
+  if (G.phase === 'lobby') patchLobby();
+  else if (G.phase === 'q') { patchQ(); maybeClose(); }
+}
+function maybeClose() {
+  if (G.phase !== 'q') return;
+  const ids = rosterIds();
+  if (ids.length && ids.every(p => G.cur.a[p] !== undefined) && Date.now() - G.qstart > 1200) closeQuestion();
+}
+function onEmitErr() {
+  const b = $('#emitErr'); if (!b) return;
+  b.hidden = !RT.emitErr;
+  b.textContent = RT.emitErr ? 'ส่งสัญญาณถึงนักเรียนไม่ได้: ' + RT.emitErr + ' (ต้องเปิดหน้านี้ด้วยบัญชีเจ้าของ)' : '';
+}
+
+/* ---------- broadcast out ---------- */
+const bytesOf = o => new TextEncoder().encode(JSON.stringify(o)).length;
+function xpArr(ros) { return ros.map(p => [G.xp[p] || 0, G.gain[p] || 0, G.streak[p] || 0]); }
+function board(k) {
+  return Object.keys(G.roster).map(p => [G.roster[p].name, G.xp[p] || 0]).sort((a, b) => b[1] - a[1]).slice(0, k);
+}
+function clsInfo() {
+  const t = stageTotal(G.si), ok = stageOk(G.si);
+  return { ok, tot: t, pct: t ? ok / t * 100 : 0, need: needPts(G.si), prev: G.prevPct };
+}
+function finalInfo() {
+  const N = rosterIds().length; let c = 0, t = 0;
+  for (const qid of Object.keys(G.first)) for (const p of Object.keys(G.first[qid])) if (G.roster[p]) { c += G.first[qid][p]; t++; }
+  return {
+    stages: G.hist.map(x => [x.si, Math.round(x.pct), x.att, x.passed ? 1 : 0, x.skipped ? 1 : 0, Math.round(x.first == null ? x.pct : x.first)]),
+    topics: Object.entries(G.ts).map(([k, v]) => [k, v.c, v.t]), firstPct: t ? c / t * 100 : 0, n: N
+  };
+}
+/* The room runtime allows ~4 KB, 64 entries per array and identifier-style keys per message, so players are addressed by their index in `ros`. */
+function buildS() {
+  const ros = rosterIds();
+  const S = { k: 'g', v: 1, seq: ++SEQ, code: G.code, ph: G.phase, started: G.started, n: ros.length, want: G.n, ros, pass: G.pass };
+  if (G.phase === 'lobby') { S.players = ros.map(p => G.roster[p].name); return fit(S); }
+  S.si = G.si; S.att = G.att; S.qn = G.queue.length; S.qi = G.qi; S.cls = clsInfo();
+  if (G.phase === 'intro') S.rq = G.queue.slice();
+  if (G.phase === 'q' || G.phase === 'reveal') {
+    S.qid = G.queue[G.qi]; S.qk = G.qseq; S.ord = G.ord; S.tot = G.qlen;
+    if (G.phase === 'q') { S.left = Math.max(0, G.qlen - (Date.now() - G.qstart) / 1000); S.ans = ros.map((p, i) => G.cur.a[p] !== undefined ? i : -1).filter(i => i >= 0); }
+    else { S.rv = G.rv; S.xp = xpArr(ros); }
+  }
+  if (G.phase === 'stageEnd') { const se = G.se; S.se = { passed: se.passed, pct: se.pct, okSum: se.okSum, total: se.total, need: se.need, replay: se.replay, maxPct: se.maxPct }; S.xp = xpArr(ros); S.sc = ros.map(p => G.sc[p] || 0); S.board = board(5); }
+  if (G.phase === 'final') { S.fin = finalInfo(); S.xp = xpArr(ros); S.board = board(5); }
+  return fit(S);
+}
+function fit(S) {                                   // keep under the runtime's per-message limit by dropping nice-to-have fields
+  for (const k of ['players', 'board', 'sc', 'xp']) { if (bytesOf(S) <= 3800) break; delete S[k]; }
+  return S;
+}
+function pub() { if (G && RT.room) emitG(buildS()); }
+
+/* ---------- game flow ---------- */
+function startGame() {
+  if (!rosterIds().length) return;
+  G.started = true; G.n = rosterIds().length; G.si = 0; G.att = 0;
+  G.queue = STAGES[0].qs.slice(); G.qi = 0; G.phase = 'intro';
+  saveHost(); renderHost(); pub();
+}
+function openQuestion() {
+  const qid = G.queue[G.qi], q = BY_ID[qid];
+  G.qseq++; G.ord = makeOrd(G.code, G.si, G.att, qid, G.slot[qid]); G.slot[qid] = G.ord.indexOf(q.a);
+  G.cur = { a: {}, at: {} }; G.qlen = Math.round(q.t * G.tm); G.qstart = Date.now();
+  G.prevPct = pctNow(); G.rv = null; G.phase = 'q';
+  planBots(q); saveHost(); renderHost(); pub();
+}
+function closeQuestion() {
+  if (!G || G.phase !== 'q') return;
+  clearBots();
+  const qid = G.queue[G.qi], q = BY_ID[qid], ids = rosterIds();
+  const dist = [0, 0, 0, 0]; let okc = 0; G.gain = {};
+  G.first[qid] = G.first[qid] || {};
+  for (const pid of ids) {
+    const c = G.cur.a[pid], right = c === q.a;
+    if (c !== undefined) dist[c]++;
+    if (G.first[qid][pid] === undefined) G.first[qid][pid] = right ? 1 : 0;
+    if (G.att === 0) { const t = (G.ts[q.tp] = G.ts[q.tp] || { c: 0, t: 0 }); t.t++; if (right) t.c++; }
+    if (right) {
+      okc++; G.ok[qid] = G.ok[qid] || {}; G.ok[qid][pid] = 1;
+      const ms = G.cur.at[pid] != null ? G.cur.at[pid] : G.qlen * 1000;
+      const sp = Math.round(50 * Math.max(0, 1 - ms / (G.qlen * 1000)));
+      const sk = Math.min(G.streak[pid] || 0, 5) * 10, base = G.att === 0 ? 100 : 60;
+      G.gain[pid] = base + sp + sk; G.xp[pid] = (G.xp[pid] || 0) + G.gain[pid]; G.streak[pid] = (G.streak[pid] || 0) + 1;
+    } else { G.gain[pid] = 0; G.streak[pid] = 0; }
+  }
+  G.rv = { a: q.a, dist, okc, n: ids.length }; G.phase = 'reveal';
+  saveHost(); renderHost(); pub();
+}
+function nextStep() {
+  if (G.phase === 'intro') return openQuestion();
+  if (G.phase === 'reveal') { if (G.qi + 1 < G.queue.length) { G.qi++; return openQuestion(); } return endStage(); }
+}
+function endStage() {
+  const st = STAGES[G.si], N = rosterIds().length, total = N * st.qs.length, okSum = stageOk(G.si);
+  const need = needPts(G.si), passed = okSum >= need;
+  const accs = st.qs.map(qid => ({ qid, ok: okCount(qid), acc: N ? okCount(qid) / N : 0 }));
+  let replay = accs.filter(x => x.acc * 100 < G.pass).sort((a, b) => a.acc - b.acc).map(x => x.qid);
+  if (!passed && !replay.length) replay = accs.filter(x => x.acc < 1).sort((a, b) => a.acc - b.acc).slice(0, 3).map(x => x.qid);
+  replay.sort((a, b) => st.qs.indexOf(a) - st.qs.indexOf(b));
+  const gain = replay.reduce((s, qid) => s + (N - okCount(qid)), 0);
+  G.sc = {};
+  for (const p of rosterIds()) G.sc[p] = st.qs.filter(qid => (G.ok[qid] || {})[p]).length;
+  const pct = total ? okSum / total * 100 : 0;
+  if (G.att === 0) G.firstPct[G.si] = pct;
+  G.se = { passed, pct, okSum, total, need, replay, maxPct: total ? Math.min(100, (okSum + gain) / total * 100) : 0, accs };
+  G.phase = 'stageEnd'; saveHost(); renderHost(); pub();
+  if (passed) confetti();
+}
+function recordStage(skipped) {
+  const se = G.se; G.hist.push({ si: G.si, pct: se.pct, att: G.att + 1, passed: se.passed, skipped: !!skipped, first: G.firstPct[G.si] });
+}
+function goNextStage(skipped) {
+  recordStage(skipped);
+  if (G.si + 1 < STAGES.length) { G.si++; G.att = 0; G.queue = STAGES[G.si].qs.slice(); G.qi = 0; G.phase = 'intro'; G.se = null; }
+  else { G.phase = 'final'; }
+  saveHost(); renderHost(); pub();
+  if (G.phase === 'final') confetti();
+}
+function startRetry() {
+  G.att++; G.queue = G.se.replay.slice(); G.qi = 0; G.phase = 'intro';
+  saveHost(); renderHost(); pub();
+}
+function resetAll() {
+  LS.del('fr_host'); hostLeave(); hostOpen(null);
+}
+
+/* ---------- bots (teacher can rehearse alone) ---------- */
+function addBots(k) {
+  const have = rosterIds().filter(p => G.roster[p].bot).length;
+  for (let i = 0; i < k; i++) {
+    const nm = 'Bot ' + BOTNAMES[(have + i) % BOTNAMES.length] + (have + i >= BOTNAMES.length ? (have + i) : '');
+    G.roster['bot' + (have + i)] = { name: nm, bot: true };
+  }
+  onHostChange();
+}
+function clearBotsFromRoster() { for (const p of rosterIds()) if (G.roster[p].bot) delete G.roster[p]; onHostChange(); }
+function clearBots() { BOTT.forEach(clearTimeout); BOTT = []; }
+function planBots(q) {
+  clearBots();
+  const seq = G.qseq, acc = { E: .9, M: .72, H: .45 }[q.lv] + (G.att ? .15 : 0);
+  for (const pid of rosterIds()) if (G.roster[pid].bot) {
+    const d = (1.5 + Math.random() * G.qlen * 0.7) * 1000 * FAST();
+    BOTT.push(setTimeout(() => {
+      if (!G || G.phase !== 'q' || G.qseq !== seq || G.cur.a[pid] !== undefined) return;
+      let c = q.a; if (Math.random() > acc) { const w = [0, 1, 2, 3].filter(x => x !== q.a); c = w[Math.floor(Math.random() * 3)]; }
+      G.cur.a[pid] = c; G.cur.at[pid] = d; onHostChange();
+    }, d));
+  }
+}
+
+/* ---------- tick ---------- */
+function hostTick() {
+  if (!G || G.phase !== 'q') return;
+  const left = G.qlen - (Date.now() - G.qstart) / 1000;
+  patchTimer(left);
+  if (left <= -1) closeQuestion(); else maybeClose();
+}
+function patchTimer(left) {
+  const t = $('#hTimer'), b = $('#hTbar');
+  if (t) { t.textContent = fmtTime(left); t.classList.toggle('low', left <= 5); }
+  if (b) { b.firstChild.style.width = clamp(left / G.qlen * 100, 0, 100) + '%'; b.classList.toggle('low', left <= 5); }
+}
+
+/* ---------- views ---------- */
+function renderHost() {
+  V = {};
+  if (!G) return;
+  ({ lobby: hostLobby, intro: hostIntro, q: hostQ, reveal: hostQ, stageEnd: hostStageEnd, final: hostFinal })[G.phase]();
+}
+function hostHud(withTimer) {
+  const st = STAGES[G.si], q = G.phase === 'q' || G.phase === 'reveal' ? BY_ID[G.queue[G.qi]] : null;
+  return h('header', { class: 'hud' },
+    h('div', { class: 'brand' }, 'FIREWALL RUN'),
+    G.started ? h('div', { class: 'stagechip' }, `ด่าน ${st.no}/4 · ${st.name}` + (G.att ? ` · แก้ตัว #${G.att}` : '')) : null,
+    q ? h('span', { class: 'chip' }, `ข้อ ${G.qi + 1}/${G.queue.length}`) : null,
+    q ? h('span', { class: 'badge lv-' + q.lv }, LVL[q.lv].en) : null,
+    h('span', { class: 'sp' }),
+    h('span', { class: 'codechip' }, 'ROOM ' + G.code),
+    withTimer ? h('div', { class: 'timer', id: 'hTimer' }, '') : null);
+}
+function meterEl(from) {
+  const st = STAGES[G.si], total = stageTotal(G.si), ok = stageOk(G.si), pct = total ? ok / total * 100 : 0;
+  const fill = h('i', { class: 'mfill' + (pct >= G.pass ? ' pass' : ''), style: `width:${from != null ? from : pct}%` });
+  if (from != null) requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = pct + '%'; }));
+  return h('div', { class: 'meter' },
+    h('div', { class: 'mlab' }, 'CREW POWER'),
+    h('div', { class: 'mbar' }, fill, h('i', { class: 'mpass', style: `left:${G.pass}%` }, h('em', null, 'PASS ' + G.pass + '%'))),
+    h('div', { class: 'mnum' }, `${ok}/${total}`));
+}
+function endBtn() {
+  return h('button', { class: 'btn ghost', id: 'endBtn', onclick: () => {
+    if (!V.endConfirm) { V.endConfirm = true; $('#endBtn').textContent = 'กดอีกครั้งเพื่อจบเกมและเริ่มห้องใหม่'; return; }
+    resetAll();
+  } }, 'จบเกม');
+}
+
+function hostLobby() {
+  const nIn = h('input', { type: 'number', id: 'sN', min: 1, max: 60, value: G.n, oninput: e => { G.n = clamp(parseInt(e.target.value, 10) || 1, 1, 60); V.confirm = false; patchLobby(); saveHost(); } });
+  const pIn = h('input', { type: 'number', id: 'sP', min: 50, max: 100, value: G.pass, oninput: e => { G.pass = clamp(parseInt(e.target.value, 10) || 75, 50, 100); saveHost(); } });
+  const tm = h('select', { id: 'sT', onchange: e => { G.tm = parseFloat(e.target.value); saveHost(); } },
+    [[0.75, 'เร็ว ×0.75'], [1, 'ปกติ ×1'], [1.5, 'ช้า ×1.5'], [2, 'ช้ามาก ×2']].map(([v, t]) => h('option', { value: v, selected: v === G.tm }, t)));
+  mount(
+    hostHud(false),
+    h('div', { class: 'lobby' },
+      h('section', { class: 'card stack' },
+        h('div', { class: 'mini' }, 'รหัสห้อง'),
+        h('div', { class: 'bigcode', id: 'lbCode' }, G.code),
+        h('p', { class: 'mute' }, 'นักเรียนเปิดลิงก์เดียวกับหน้านี้ แล้วกด “เข้าร่วมห้อง” ใส่รหัสนี้กับชื่อเล่น'),
+        h('div', { class: 'setrow' },
+          h('label', { class: 'f' }, 'จำนวนผู้เข้าร่วม (คน)', nIn),
+          h('label', { class: 'f' }, 'ผ่านด่านเมื่อได้ (%)', pIn),
+          h('label', { class: 'f' }, 'เวลาตอบ', tm)),
+        h('div', { class: 'note' }, 'คะแนนห้อง = จำนวนข้อที่ถูกของทุกคนรวมกัน ÷ (จำนวนผู้เล่น × 10 ข้อ) ผู้เล่นที่ไม่ตอบนับเป็นผิด'),
+        h('div', { id: 'lbNet' }),
+        h('div', { class: 'err', id: 'emitErr', hidden: true }),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn go big', id: 'lbStart', onclick: lobbyStart }, 'เริ่มภารกิจ'),
+          h('span', { class: 'sp' }),
+          h('button', { class: 'btn ghost', onclick: () => addBots(5) }, '+ บอท 5 ตัว (ลองเล่น)'),
+          h('button', { class: 'btn ghost', onclick: clearBotsFromRoster }, 'ลบบอท'))),
+      h('section', { class: 'card stack' },
+        h('div', { style: 'display:flex;justify-content:space-between;align-items:baseline' },
+          h('h2', { class: 'disp', style: 'font-size:1.3em' }, 'ทีมที่เข้าห้องแล้ว'), h('span', { class: 'count', id: 'lbCount' }, '0')),
+        h('div', { class: 'roster', id: 'lbRoster' })),
+    ));
+  patchLobby(); onEmitErr();
+}
+function lobbyStart() {
+  const c = rosterIds().length; if (!c) return;
+  if (c < G.n && !V.confirm) { V.confirm = true; patchLobby(); return; }
+  startGame();
+}
+function patchLobby() {
+  if (!G || G.phase !== 'lobby' || !$('#lbRoster')) return;
+  const ids = rosterIds(), c = ids.length;
+  if (V.confirmCount !== c) { V.confirm = false; V.confirmCount = c; }
+  $('#lbCount').textContent = `${c} / ${G.n}`;
+  $('#lbRoster').replaceChildren(...(c ? ids.map(p => h('span', { class: 'chip' + (G.roster[p].bot ? ' bot' : '') }, G.roster[p].name)) : [h('span', { class: 'mute' }, 'ยังไม่มีใครเข้าห้อง …')]));
+  const b = $('#lbStart'); b.disabled = !c;
+  b.textContent = !c ? 'รอผู้เล่นเข้าห้อง' : (c < G.n ? (V.confirm ? `ยืนยัน: เริ่มด้วย ${c} คน` : `เริ่มภารกิจ (${c}/${G.n} คน)`) : `เริ่มภารกิจ (${c} คน)`);
+  $('#lbNet').replaceChildren(...(RT.ok ? [] : [h('div', { class: 'err' }, 'ยังเชื่อมต่อห้องออนไลน์ไม่ได้ (' + (RT.err || 'ไม่ทราบสาเหตุ') + ') นักเรียนจะเข้าห้องไม่ได้ ลองเล่นกับบอทได้')]));
+}
+
+function hostIntro() {
+  const st = STAGES[G.si], retry = G.att > 0, N = rosterIds().length, total = N * st.qs.length;
+  mount(
+    hostHud(false), meterEl(),
+    h('div', { class: 'intro' }, h('div', { class: 'introcard' },
+      h('div', { class: 'stno' }, retry ? `FIREWALL ${st.no} · ROUTE AROUND` : `FIREWALL ${st.no} / 4`),
+      h('div', { class: 'stname' }, st.name),
+      h('div', { class: 'disp', style: 'font-size:1.6em' }, retry ? 'รอบแก้ตัว' : st.th),
+      h('p', { class: 'mute' }, retry
+        ? 'เล่นเฉพาะข้อที่ห้องยังพลาด ตัวเลือกสลับตำแหน่งใหม่ คะแนนที่เคยได้ยังนับอยู่'
+        : st.desc),
+      h('div', { class: 'facts' },
+        h('span', { class: 'chip' }, `${G.queue.length} ข้อ`),
+        h('span', { class: 'chip' }, `${N} ผู้เล่น`),
+        h('span', { class: 'chip' }, `เต็ม ${total} คะแนน`),
+        h('span', { class: 'chip', style: 'border-color:var(--yellow);color:var(--yellow)' }, `ต้องได้ ${needPts(G.si)} (${G.pass}%)`)),
+      retry ? h('div', { class: 'replist' }, G.queue.map(qid => h('span', { class: 'chip' }, `ข้อ ${st.qs.indexOf(qid) + 1} · ${TOPICS[BY_ID[qid].tp]}`))) : null,
+      h('div', null, h('button', { class: 'btn go big', onclick: nextStep }, retry ? 'เริ่มรอบแก้ตัว ▶' : 'เริ่มด่าน ▶')))),
+    h('footer', { class: 'ctl' }, h('span', { class: 'sp' }), endBtn()));
+}
+
+function optsEl(q, rev) {
+  const dist = G.rv && G.rv.dist, N = rosterIds().length;
+  return h('div', { class: 'opts' }, G.ord.map((orig, slot) => {
+    const good = rev && orig === q.a;
+    return h('div', { class: `opt o${slot}` + (rev ? (good ? ' good' : ' dim') : '') },
+      h('b', { class: 'ltr' }, LETTERS[slot]),
+      h('div', { class: 'otx' + (q.mono ? ' mono' : '') }, q.o[orig]),
+      rev ? h('span', { class: 'cnt' }, (good ? '✔ ' : '') + dist[orig]) : null,
+      rev ? h('i', { class: 'bar', style: `width:${N ? dist[orig] / N * 100 : 0}%` }) : null);
+  }));
+}
+function hostQ() {
+  const qid = G.queue[G.qi], q = BY_ID[qid], rev = G.phase === 'reveal';
+  const N = rosterIds().length;
+  const left = h('section', { class: 'qcol' },
+    h('div', { class: 'qtext' }, q.q),
+    q.code ? h('div', { class: 'codewrap' }, codeEl(q.code)) : null,
+    q.inp ? h('div', { class: 'inp' }, 'ข้อมูลเข้า: ', h('pre', null, q.inp.trim().replace(/\n/g, ' ⏎ '))) : null);
+  const right = h('section', { class: 'ocol' }, optsEl(q, rev),
+    rev
+      ? [h('div', { class: 'verdict' },
+          h('b', { class: G.rv.okc / N * 100 >= G.pass ? 'lv-E' : 'lv-H' }, `ห้องตอบถูก ${G.rv.okc}/${N} คน (${Math.round(G.rv.okc / N * 100)}%)`),
+          h('span', { class: 'mute' }, `ตอบถูกคือข้อ ${LETTERS[G.ord.indexOf(q.a)]}`)),
+        h('div', { class: 'card why' }, h('h3', null, 'เฉลย · ทบทวน'), h('p', null, rich(q.w)))]
+      : h('div', { class: 'card waitbox' },
+          h('div', { class: 'lock' }, h('span', { id: 'hAnsTxt' }, '')),
+          h('div', { class: 'pbar' }, h('i', { id: 'hAnsBar', style: 'width:0%' })),
+          h('div', { class: 'who', id: 'hWho' })));
+  const ctl = h('footer', { class: 'ctl' },
+    rev
+      ? h('button', { class: 'btn go big', onclick: nextStep }, G.qi + 1 < G.queue.length ? 'ข้อต่อไป ▶' : 'สรุปผลด่าน ▶')
+      : [h('button', { class: 'btn go', onclick: closeQuestion }, 'ปิดรับคำตอบ · เฉลย ▶'),
+        h('button', { class: 'btn', onclick: () => { G.qlen += 15; pub(); } }, '+15 วินาที')],
+    h('span', { class: 'sp' }), endBtn());
+  mount(hostHud(!rev), rev ? h('div', { class: 'tbar' }, h('i', { style: 'width:0%' })) : h('div', { class: 'tbar', id: 'hTbar' }, h('i', { style: 'width:100%' })),
+    meterEl(rev ? G.prevPct : null), h('main', { class: 'qwrap' }, left, right), ctl);
+  if (!rev) { patchQ(); patchTimer(G.qlen - (Date.now() - G.qstart) / 1000); }
+}
+function patchQ() {
+  if (!G || G.phase !== 'q' || !$('#hAnsTxt')) return;
+  const ids = rosterIds(), done = ids.filter(p => G.cur.a[p] !== undefined), wait = ids.filter(p => G.cur.a[p] === undefined);
+  $('#hAnsTxt').textContent = `ตอบแล้ว ${done.length}/${ids.length} คน`;
+  $('#hAnsBar').style.width = (ids.length ? done.length / ids.length * 100 : 0) + '%';
+  $('#hWho').replaceChildren(...wait.slice(0, 14).map(p => h('span', { class: 'chip' }, G.roster[p].name)), ...(wait.length > 14 ? [h('span', { class: 'mute' }, `+${wait.length - 14}`)] : []));
+}
+
+function hostStageEnd() {
+  const st = STAGES[G.si], se = G.se, last = G.si + 1 >= STAGES.length;
+  const weak = se.accs.filter(x => x.acc < 1).sort((a, b) => a.acc - b.acc).slice(0, 4);
+  const ctl = h('footer', { class: 'ctl' },
+    se.passed
+      ? h('button', { class: 'btn go big', onclick: () => goNextStage(false) }, last ? 'ดูสรุปภารกิจ ▶' : 'ไปด่านถัดไป ▶')
+      : [h('button', { class: 'btn pri big', onclick: startRetry }, `เริ่มรอบแก้ตัว (${se.replay.length} ข้อ) ▶`),
+        h('button', { class: 'btn', onclick: () => goNextStage(true) }, last ? 'จบภารกิจ (ข้ามด่านนี้)' : 'ข้ามด่าน (ครูตัดสิน)')],
+    h('span', { class: 'sp' }), endBtn());
+  mount(hostHud(false), meterEl(),
+    h('div', { class: 'endwrap' },
+      h('div', { class: 'verd ' + (se.passed ? 'ok' : 'no') }, se.passed ? 'FIREWALL BREACHED!' : 'LOCKDOWN!'),
+      h('div', { class: 'bigpct' }, Math.round(se.pct) + '%'),
+      h('p', { class: 'mute', style: 'text-align:center' }, `คะแนนรวมห้อง ${se.okSum}/${se.total} · ต้องได้ ${se.need} (${G.pass}%)` +
+        (se.passed ? '' : ` · ถ้ารอบแก้ตัวถูกครบทุกคนจะได้สูงสุด ${Math.round(se.maxPct)}%`)),
+      h('div', { class: 'two' },
+        h('section', { class: 'card' }, h('h3', { class: 'disp', style: 'font-size:1.15em;margin-bottom:.5em' }, weak.length ? 'ข้อที่ห้องยังพลาด' : 'ห้องตอบถูกครบทุกข้อ'),
+          h('table', { class: 'tbl' }, h('tbody', null, weak.map(x => h('tr', null,
+            h('td', null, 'ข้อ ' + (st.qs.indexOf(x.qid) + 1)), h('td', null, TOPICS[BY_ID[x.qid].tp]),
+            h('td', { class: 'pix', style: 'font-size:.65em' }, Math.round(x.acc * 100) + '%')))))),
+        h('section', { class: 'card' }, h('h3', { class: 'disp', style: 'font-size:1.15em;margin-bottom:.5em' }, 'MVP ตอนนี้'), rankEl(board(5)))),
+      se.passed || !se.replay.length ? null : h('div', { class: 'note' }, 'รอบแก้ตัวจะเล่นเฉพาะข้อ ' + se.replay.map(q => st.qs.indexOf(q) + 1).join(', ') + ' (ตัวเลือกสลับใหม่) คะแนนที่ได้แล้วไม่หาย')),
+    ctl);
+}
+function rankEl(b) {
+  return h('ol', { class: 'rank' }, b.map(([n, x], i) => h('li', null, h('span', { class: 'no' }, i + 1), h('span', null, n), h('span', { class: 'xp' }, x + ' XP'))));
+}
+function summaryText() {
+  const f = finalInfo(), lines = ['สรุปภารกิจ Firewall Run · ห้อง ' + G.code, `ผู้เล่น ${f.n} คน · ตอบถูกรอบแรกรวม ${Math.round(f.firstPct)}%`, ''];
+  f.stages.forEach(s => lines.push(`ด่าน ${s[0] + 1} ${STAGES[s[0]].name}: ${s[1]}% (รอบแรก ${s[5]}%) ใช้ ${s[2]} รอบ ${s[4] ? '· ครูข้ามด่าน' : s[3] ? '· ผ่าน' : '· ไม่ผ่าน'}`));
+  lines.push('', 'หัวข้อที่ควรทบทวน (ถูกรอบแรกน้อย → มาก):');
+  f.topics.sort((a, b) => a[1] / a[2] - b[1] / b[2]).forEach(t => lines.push(`- ${TOPICS[t[0]]}: ${Math.round(t[1] / t[2] * 100)}%`));
+  lines.push('', 'MVP: ' + board(5).map(x => x[0] + ' ' + x[1] + ' XP').join(', '));
+  return lines.join('\n');
+}
+function hostFinal() {
+  const f = finalInfo(), tp = f.topics.slice().sort((a, b) => a[1] / a[2] - b[1] / b[2]);
+  const allPass = f.stages.every(s => s[3] || s[4]);
+  const box = h('div', { id: 'copyOut' });
+  mount(hostHud(false),
+    h('div', { class: 'endwrap' },
+      h('div', { class: 'verd ' + (f.stages.every(s => s[3]) ? 'ok' : 'no') }, f.stages.every(s => s[3]) ? 'MISSION COMPLETE!' : 'MISSION ENDED'),
+      h('p', { class: 'mute', style: 'text-align:center' }, `ผู้เล่น ${f.n} คน · ตอบถูกรอบแรกรวม ${Math.round(f.firstPct)}%`),
+      h('div', { class: 'two' },
+        h('section', { class: 'card' }, h('h3', { class: 'disp', style: 'font-size:1.15em;margin-bottom:.5em' }, 'ผลแต่ละด่าน'),
+          h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['ด่าน', 'คะแนนห้อง', 'รอบ', 'ผล'].map(t => h('th', null, t)))),
+            h('tbody', null, f.stages.map(s => h('tr', null, h('td', null, STAGES[s[0]].name), h('td', null, s[1] + '%' + (s[2] > 1 ? ` (รอบแรก ${s[5]}%)` : '')), h('td', null, s[2]), h('td', { class: s[4] ? 'mute' : s[3] ? 'lv-E' : 'lv-H' }, s[4] ? 'ครูข้าม' : s[3] ? (s[2] > 1 ? 'ผ่านรอบแก้ตัว' : 'ผ่านรอบแรก') : 'ไม่ผ่าน')))))),
+        h('section', { class: 'card' }, h('h3', { class: 'disp', style: 'font-size:1.15em;margin-bottom:.5em' }, 'MVP'), rankEl(board(5)))),
+      h('section', { class: 'card stack' },
+        h('h3', { class: 'disp', style: 'font-size:1.15em' }, 'หัวข้อที่ห้องยังอ่อน (ตอบถูกในรอบแรก)'),
+        tp.map(t => { const p = Math.round(t[1] / t[2] * 100); return h('div', { class: 'hbar' }, h('span', null, TOPICS[t[0]]), h('div', { class: 't' }, h('i', { style: `width:${p}%;background:${p >= G.pass ? 'var(--ok)' : p >= 50 ? 'var(--yellow)' : 'var(--bad)'}` })), h('span', { class: 'v' }, p + '%')); }),
+        h('div', { class: 'mini' }, 'แท่งสีแดง/เหลืองคือหัวข้อที่ควรทบทวนซ้ำก่อนเรียนต่อ'))),
+    h('footer', { class: 'ctl' },
+      h('button', { class: 'btn cy', onclick: async () => {
+        const txt = summaryText(); let ok = false;
+        try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) { /* fall back to a visible box */ }
+        const o = $('#copyOut'); o.replaceChildren(ok ? h('div', { class: 'note' }, 'คัดลอกสรุปแล้ว') : h('textarea', { class: 'copybox', readonly: true, onfocus: e => e.target.select() }, txt));
+      } }, 'คัดลอกสรุป'),
+      h('button', { class: 'btn go', onclick: resetAll }, 'เริ่มห้องใหม่'),
+      h('span', { class: 'sp' }), box));
+}
+
+/* ===== Firewall Run · student (phone) ===== */
+const St = { pid: null, name: '', code: '', joined: false, S: null, recvAt: 0, ack: false, ans: null, pick: null, qk: null, qRecv: 0, key: '', xp: 0, lastHB: 0, tick: null };
+
+function stuInit() {
+  const sv = LS.get('fr_stu');
+  St.pid = (sv && sv.pid) || rid(8);
+  if (sv) { St.name = sv.name || ''; }
+  return sv;
+}
+function saveStu() { LS.set('fr_stu', { pid: St.pid, name: St.name, code: St.code, ans: St.ans, at: Date.now() }); }
+
+function stuJoinView(msg, code, name) {
+  document.body.className = 'stu';
+  const hash = (location.hash || '').replace('#', '').toUpperCase();
+  const cIn = h('input', {
+    type: 'text', id: 'jCode', class: 'codein', maxlength: 4, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false',
+    placeholder: 'K7QM', value: code || (/^[A-Z0-9]{4}$/.test(hash) ? hash : ''),
+    oninput: e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  });
+  const nIn = h('input', { type: 'text', id: 'jName', maxlength: 14, autocomplete: 'off', placeholder: 'ชื่อเล่น', value: name != null ? name : St.name });
+  const go = () => {
+    const c = cIn.value.trim().toUpperCase(), n = cleanName(nIn.value);
+    if (c.length !== 4) { stuJoinView('รหัสห้องมี 4 ตัวอักษร ดูจากหน้าจอครู', c, nIn.value); return; }
+    if (!n) { stuJoinView('ใส่ชื่อเล่นก่อนเข้าห้อง', c, ''); return; }
+    stuJoin(c, n);
+  };
+  [cIn, nIn].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
+  mount(h('div', { class: 'center' }, h('div', { class: 'hero' },
+    h('h1', { class: 'logo' }, 'FIREWALL', h('br'), h('span', null, 'RUN')),
+    h('div', { class: 'card joinbox' },
+      h('label', { class: 'f' }, 'รหัสห้อง (4 ตัว)', cIn),
+      h('label', { class: 'f' }, 'ชื่อเล่น (จะขึ้นบนจอครู)', nIn),
+      msg ? h('div', { class: 'err' }, msg) : null,
+      h('button', { class: 'btn pri big', onclick: go }, 'เข้าร่วมภารกิจ ▶')),
+    h('button', { class: 'btn ghost', onclick: renderLanding }, '← กลับ'))));
+}
+
+async function stuJoin(code, name) {
+  St.code = code; St.name = cleanName(name); St.joined = false; St.S = null; St.key = ''; St.ack = false; St.pick = null; St.qk = null;
+  const sv = LS.get('fr_stu'); if (sv && sv.code === code && sv.ans) St.ans = sv.ans; else St.ans = null;
+  document.body.className = 'stu';
+  mount(h('div', { class: 'center' }, h('div', { class: 'card lock' }, h('i', { class: 'spin' }), 'กำลังเข้าห้อง ' + code + ' …')));
+  const r = await connectRoom(code);
+  if (!r) { stuJoinView('เข้าห้องไม่ได้: ' + (RT.err || 'ไม่ทราบสาเหตุ') + ' ลองใหม่อีกครั้ง', code, St.name); return; }
+  r.on('g', onState);
+  St.joined = true; ROLE = 'stu'; saveStu(); pushPresence();
+  clearInterval(St.tick); St.tick = setInterval(stuTick, 250);
+  renderStu();
+}
+function pushPresence() {
+  if (!RT.room) return;
+  const p = { pid: St.pid, name: St.name, room: St.code, role: 'p', ack: St.ack ? 1 : 0 };
+  if (St.ans) { p.k = St.ans.k; p.c = St.ans.c; p.ts = St.ans.ts; }
+  try { RT.room.presence(p); } catch (e) { /* retry on next change */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && St.joined) pushPresence(); });
+function stuLeave() {
+  clearInterval(St.tick); try { RT.room && RT.room.leave && RT.room.leave(); } catch (e) { /* ignore */ }
+  RT.room = null; St.joined = false; St.S = null; ROLE = null; LS.del('fr_stu'); renderLanding();
+}
+
+function onState(raw) {
+  const S = unwrapMsg(raw);
+  if (!S || S.code !== St.code) return;
+  St.S = S; St.recvAt = performance.now(); St.lastHB = Date.now();
+  const mi = S.ros.indexOf(St.pid);
+  if (S.xp && mi >= 0 && S.xp[mi]) St.xp = S.xp[mi][0];
+  if (!St.ack) { St.ack = true; pushPresence(); }
+  if (S.ph === 'q' && S.qk !== St.qk) {
+    St.qk = S.qk; St.qRecv = performance.now(); St.pick = null;
+    if (St.ans && St.ans.k === S.qk) St.pick = { slot: S.ord.indexOf(St.ans.c), orig: St.ans.c };
+  }
+  if (S.ph === 'reveal' && S.qk !== St.qk) { St.qk = S.qk; St.pick = St.ans && St.ans.k === S.qk ? { slot: S.ord.indexOf(St.ans.c), orig: St.ans.c } : null; }
+  const key = [S.ph, S.si, S.att, S.qk, S.started, S.ros.includes(St.pid) ? 1 : 0].join('|');
+  if (key !== St.key) { St.key = key; renderStu(); } else patchStu();
+}
+function leftNow() { const S = St.S; return S && S.ph === 'q' ? S.left - (performance.now() - St.recvAt) / 1000 : 0; }
+function inRoster() { return !!(St.S && St.S.ros.includes(St.pid)); }
+
+function pick(slot) {
+  const S = St.S;
+  if (!S || S.ph !== 'q' || St.pick || leftNow() <= 0 || !inRoster()) return;
+  const orig = S.ord[slot], ts = Math.round(performance.now() - St.qRecv);
+  St.pick = { slot, orig }; St.ans = { k: S.qk, c: orig, ts };
+  saveStu(); pushPresence(); renderStu();
+}
+
+function stuTick() {
+  if (!St.joined) return;
+  if (St.S && Date.now() - St.lastHB > 7000) { const b = $('#stuBanner'); if (b) { b.hidden = false; b.textContent = 'รอสัญญาณจากครู … (ถ้านานเกินไป ให้ครูเช็กหน้าจอ)'; } }
+  else { const b = $('#stuBanner'); if (b) b.hidden = true; }
+  patchStu();
+}
+function patchStu() {
+  const S = St.S; if (!S) return;
+  if (S.ph === 'q') {
+    const left = leftNow(), t = $('#sTimer'), b = $('#sTbar');
+    if (t) { t.textContent = fmtTime(left); t.classList.toggle('low', left <= 5); }
+    if (b) { b.firstChild.style.width = clamp(left / S.tot * 100, 0, 100) + '%'; b.classList.toggle('low', left <= 5); }
+    const a = $('#sAns'); if (a) a.textContent = `ตอบแล้ว ${(S.ans || []).length}/${S.n} คน`;
+    if (left <= 0 && !St.pick && !St.timeUpShown) { St.timeUpShown = S.qk; renderStu(); }
+  }
+  if (S.ph === 'lobby') {
+    const c = $('#sCount'); if (c) c.textContent = `${S.n} / ${S.want}`;
+    const r = $('#sRoster'); if (r && S.players) r.replaceChildren(...S.players.map((n, i) => h('span', { class: 'chip' + (S.ros[i] === St.pid ? ' me' : '') }, n)));
+  }
+}
+
+/* ---------- views ---------- */
+function stuHud(S) {
+  const st = S && S.started ? STAGES[S.si] : null;
+  return h('header', { class: 'hud' },
+    h('span', { class: 'chip me' }, St.name),
+    st ? h('span', { class: 'stagechip', style: 'font-size:.9em' }, `ด่าน ${st.no} · ${st.name}`) : null,
+    h('span', { class: 'sp' }),
+    h('span', { class: 'xpbadge' }, St.xp + ' XP'));
+}
+function stuMeter(S) {
+  const c = S.cls; if (!c) return null;
+  return h('div', { class: 'meter' },
+    h('div', { class: 'mbar' }, h('i', { class: 'mfill' + (c.pct >= S.pass ? ' pass' : ''), style: `width:${c.pct}%` }), h('i', { class: 'mpass', style: `left:${S.pass}%` }, h('em', null, 'PASS ' + S.pass + '%'))),
+    h('div', { class: 'mnum' }, `${c.ok}/${c.tot}`));
+}
+function stuShell(S, ...body) {
+  mount(h('div', { class: 'wrap' }, stuHud(S), h('div', { class: 'err', id: 'stuBanner', hidden: true, style: 'margin:.5em .9em 0' }), ...body));
+}
+function renderStu() {
+  const S = St.S;
+  if (!S) {
+    stuShell(null, h('div', { class: 'stuwait' }, h('div', { class: 'card stack' },
+      h('div', { class: 'lock' }, h('i', { class: 'spin' }), 'เข้าห้อง ' + St.code + ' แล้ว'),
+      h('p', { class: 'mute' }, 'กำลังรอสัญญาณจากครู ถ้านานเกิน 10 วินาที ให้ตรวจว่ารหัสถูกต้อง และครูเปิดหน้าเกมค้างไว้'),
+      h('button', { class: 'btn ghost', onclick: stuLeave }, 'ออกจากห้อง'))));
+    return;
+  }
+  if (S.started && !inRoster()) {
+    stuShell(S, h('div', { class: 'stuwait' }, h('div', { class: 'card stack' }, h('h2', { class: 'disp' }, 'ห้องเริ่มเล่นแล้ว'),
+      h('p', { class: 'mute' }, 'รายชื่อผู้เล่นถูกล็อกไว้ตอนเริ่ม ดูตามบนจอครูได้เลย หรือบอกครูให้เปิดห้องใหม่'),
+      h('button', { class: 'btn ghost', onclick: stuLeave }, 'ออกจากห้อง'))));
+    return;
+  }
+  ({ lobby: stuLobby, intro: stuIntro, q: stuQ, reveal: stuReveal, stageEnd: stuEnd, final: stuFinal })[S.ph](S);
+  patchStu();
+}
+function stuLobby(S) {
+  stuShell(S, h('div', { class: 'stuwait' },
+    h('div', { class: 'card stack' },
+      h('div', { class: 'mini' }, 'ห้อง ' + S.code),
+      h('h2', { class: 'disp', style: 'font-size:1.5em' }, 'เข้าห้องแล้ว รอครูเริ่มภารกิจ'),
+      h('div', { class: 'count', id: 'sCount' }, `${S.n} / ${S.want}`),
+      h('div', { class: 'roster', id: 'sRoster', style: 'max-height:40vh' })),
+    h('button', { class: 'btn ghost', onclick: stuLeave }, 'ออกจากห้อง')));
+}
+function stuIntro(S) {
+  const st = STAGES[S.si], retry = S.att > 0;
+  stuShell(S, stuMeter(S), h('div', { class: 'stuwait' }, h('div', { class: 'card stack', style: 'text-align:center' },
+    h('div', { class: 'stno' }, retry ? `FIREWALL ${st.no} · ROUTE AROUND` : `FIREWALL ${st.no} / 4`),
+    h('div', { class: 'pix', style: 'font-size:1.5em;line-height:1.3' }, st.name),
+    h('div', { class: 'disp', style: 'font-size:1.2em' }, retry ? 'รอบแก้ตัว' : st.th),
+    h('p', { class: 'mute' }, retry ? `เล่นเฉพาะ ${S.qn} ข้อที่ห้องยังพลาด ตัวเลือกสลับตำแหน่งใหม่` : st.desc),
+    h('div', { class: 'lock', style: 'justify-content:center' }, h('i', { class: 'spin' }), 'รอครูกดเริ่มด่าน'))));
+}
+function optBtn(S, q, slot, cls, extra) {
+  return h(extra && extra.static ? 'div' : 'button', { class: `opt o${slot} ${cls || ''}`, disabled: extra && extra.disabled, onclick: extra && extra.onclick },
+    h('b', { class: 'ltr' }, LETTERS[slot]), h('div', { class: 'otx' + (q.mono ? ' mono' : '') }, q.o[S.ord[slot]]), extra && extra.mark ? h('span', { class: 'mark' }, extra.mark) : h('span'));
+}
+function qHead(S, q) {
+  return h('div', null,
+    h('div', { class: 'qhead' }, h('span', { class: 'chip' }, `ข้อ ${S.qi + 1}/${S.qn}`), h('span', { class: 'badge lv-' + q.lv }, LVL[q.lv].en)),
+    h('div', { class: 'qtext' }, q.q),
+    q.code ? h('div', { class: 'codewrap' }, codeEl(q.code)) : null,
+    q.inp ? h('div', { class: 'inp' }, 'ข้อมูลเข้า: ', h('pre', null, q.inp.trim().replace(/\n/g, ' ⏎ '))) : null);
+}
+function stuQ(S) {
+  const q = BY_ID[S.qid], done = !!St.pick || St.ans && St.ans.k === S.qk, over = leftNow() <= 0;
+  const opts = h('div', { class: 'opts' }, S.ord.map((orig, slot) => optBtn(S, q, slot, (St.pick && St.pick.slot === slot) ? 'picked' : (done || over ? 'dim' : ''),
+    { disabled: done || over, onclick: () => pick(slot), mark: St.pick && St.pick.slot === slot ? '✔' : '' })));
+  stuShell(S, stuMeter(S),
+    h('div', { class: 'timer', id: 'sTimer', style: 'padding:.3em .9em 0' }, ''),
+    h('div', { class: 'tbar', id: 'sTbar' }, h('i', { style: 'width:100%' })),
+    h('main', { class: 'qwrap' }, qHead(S, q), opts,
+      h('div', { class: 'waitbox' },
+        done ? h('div', { class: 'lock' }, h('i', { class: 'spin' }), 'ล็อกคำตอบแล้ว รอเพื่อน …')
+          : over ? h('div', { class: 'lock', style: 'color:var(--bad)' }, 'หมดเวลา รอเฉลย …') : null,
+        h('div', { class: 'mini', id: 'sAns' }, ''))));
+}
+function stuReveal(S) {
+  const q = BY_ID[S.qid], mine = St.pick ? St.pick.orig : null, right = mine === q.a;
+  const mi = S.ros.indexOf(St.pid), xi = (S.xp && S.xp[mi]) || [St.xp, 0, 0], gain = xi[1], streak = xi[2];
+  const opts = h('div', { class: 'opts' }, S.ord.map((orig, slot) => {
+    const good = orig === q.a, bad = mine === orig && !good;
+    return optBtn(S, q, slot, good ? 'good' : bad ? 'wrong' : 'dim', { static: true, mark: good ? '✔' : bad ? '✘' : '' });
+  }));
+  stuShell(S, stuMeter(S), h('main', { class: 'qwrap' },
+    h('div', { class: 'verdict' },
+      h('b', { class: right ? 'lv-E' : 'lv-H', style: 'font-size:1.5em' }, right ? 'ถูกต้อง!' : mine == null ? 'ไม่ทันตอบ' : 'พลาด'),
+      right ? h('span', { class: 'gain' }, '+' + gain + ' XP') : null,
+      right && streak > 1 ? h('span', { class: 'combo' }, 'COMBO x' + streak) : null),
+    qHead(S, q), opts,
+    h('div', { class: 'mini', style: 'margin-top:.7em' }, `ห้องตอบถูก ${S.rv.okc}/${S.rv.n} คน`),
+    h('div', { class: 'card why' }, h('h3', null, 'เฉลย · ทบทวน'), h('p', null, rich(q.w))),
+    h('div', { class: 'lock', style: 'margin-top:1em;color:var(--mute)' }, h('i', { class: 'spin' }), 'รอครูไปข้อต่อไป')));
+}
+function stuEnd(S) {
+  const se = S.se, st = STAGES[S.si], mine = S.sc ? S.sc[S.ros.indexOf(St.pid)] : null;
+  stuShell(S, stuMeter(S), h('div', { class: 'stuwait' },
+    h('div', { class: 'verd ' + (se.passed ? 'ok' : 'no') }, se.passed ? 'FIREWALL BREACHED!' : 'LOCKDOWN!'),
+    h('div', { class: 'bigpct' }, Math.round(se.pct) + '%'),
+    h('p', { class: 'mute', style: 'text-align:center' }, `คะแนนรวมห้อง ${se.okSum}/${se.total} · ต้องได้ ${se.need}`),
+    mine != null ? h('div', { class: 'card', style: 'text-align:center' }, h('div', { class: 'mini' }, 'ที่คุณทำได้ในด่านนี้'), h('div', { class: 'gain' }, `${mine}/${st.qs.length} ข้อ`)) : null,
+    se.passed ? null : h('div', { class: 'note' }, `รอบแก้ตัวจะเล่น ${se.replay.length} ข้อที่ห้องยังพลาด ตัวเลือกสลับใหม่ ทุกคนช่วยกันเก็บคะแนน`),
+    h('div', { class: 'card' }, h('h3', { class: 'disp', style: 'margin-bottom:.4em' }, 'MVP'), rankEl(S.board || [])),
+    h('div', { class: 'lock', style: 'color:var(--mute)' }, h('i', { class: 'spin' }), 'รอครูไปต่อ')));
+  if (se.passed && St.endFx !== S.si + '.' + S.att) { St.endFx = S.si + '.' + S.att; confetti(); }
+}
+function stuFinal(S) {
+  const f = S.fin, xs = S.xp || [], mi = S.ros.indexOf(St.pid), mine = (xs[mi] || [St.xp])[0];
+  const rank = 1 + xs.filter(v => v[0] > mine).length;
+  stuShell(S, h('div', { class: 'stuwait' },
+    h('div', { class: 'verd ' + (f.stages.every(x => x[3]) ? 'ok' : 'no') }, f.stages.every(x => x[3]) ? 'MISSION COMPLETE!' : 'MISSION ENDED'),
+    h('div', { class: 'card', style: 'text-align:center' }, h('div', { class: 'mini' }, 'อันดับของคุณ'), h('div', { class: 'bigpct' }, '#' + rank), h('div', { class: 'gain' }, mine + ' XP')),
+    h('div', { class: 'card' }, h('h3', { class: 'disp', style: 'margin-bottom:.4em' }, 'ผลแต่ละด่าน'),
+      h('table', { class: 'tbl' }, h('tbody', null, f.stages.map(s => h('tr', null, h('td', null, STAGES[s[0]].name), h('td', { class: 'pix', style: 'font-size:.65em' }, s[1] + '%'), h('td', { class: s[4] ? 'mute' : s[3] ? 'lv-E' : 'lv-H' }, s[4] ? 'ข้าม' : s[3] ? 'ผ่าน' : 'ไม่ผ่าน')))))),
+    h('div', { class: 'card' }, h('h3', { class: 'disp', style: 'margin-bottom:.4em' }, 'MVP'), rankEl(S.board || [])),
+    h('button', { class: 'btn ghost', onclick: stuLeave }, 'ออกจากห้อง')));
+  if (St.endFx !== 'final') { St.endFx = 'final'; confetti(); }
+}
+
+/* ===== Firewall Run · boot, landing, state across republish ===== */
+let ROLE = null;
+
+function renderLanding() {
+  document.body.className = 'stu';
+  const sh = LS.get('fr_host');
+  const canResume = sh && Date.now() - (sh.savedAt || 0) < 5 * 3600e3 && (sh.started || Object.keys(sh.roster || {}).length);
+  mount(h('div', { class: 'center' }, h('div', { class: 'hero' },
+    h('h1', { class: 'logo' }, 'FIREWALL', h('br'), h('span', null, 'RUN')),
+    h('p', { class: 'tag' }, 'ภารกิจทบทวน C++ ทั้งห้อง ตอบถูกรวมกันให้ถึง 75% เพื่อเจาะไฟร์วอลล์ทั้ง 4 ด่าน ถ้าพลาดมีรอบแก้ตัว'),
+    h('div', { class: 'stack' },
+      h('button', { class: 'btn pri big', onclick: () => stuJoinView() }, 'เข้าร่วมห้อง (นักเรียน)'),
+      h('button', { class: 'btn cy', onclick: () => { ROLE = 'host'; hostOpen(null); } }, 'เปิดห้องใหม่ (ครู)'),
+      canResume ? h('button', { class: 'btn', onclick: () => { ROLE = 'host'; hostOpen(sh); } }, 'ต่อห้องเดิม ' + sh.code + (sh.started ? ' (เล่นอยู่)' : '')) : null),
+    h('p', { class: 'mini' }, '40 ข้อ · 4 ด่าน · ตอบพร้อมกันทั้งห้องจากมือถือหรือคอมของตัวเอง'))));
+}
+
+function snapshotState() {
+  return { role: ROLE, G: ROLE === 'host' ? G : null, stu: ROLE === 'stu' ? { pid: St.pid, name: St.name, code: St.code, ans: St.ans } : null };
+}
+function start(d) {
+  d = d || {};
+  const sv = stuInit();
+  try { if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(snapshotState); } catch (e) { /* optional */ }
+  if (d.role === 'host' && d.G) { ROLE = 'host'; hostOpen(d.G); return; }
+  if (d.role === 'stu' && d.stu && d.stu.code) { St.pid = d.stu.pid; St.name = d.stu.name; St.ans = d.stu.ans; stuJoin(d.stu.code, d.stu.name); return; }
+  if (sv && sv.code && sv.name && Date.now() - (sv.at || 0) < 3 * 3600e3) { stuJoin(sv.code, sv.name); return; }
+  renderLanding();
+}
+(function boot() {
+  const hot = window.claude && window.claude.hot;
+  if (hot && typeof hot.ready === 'function') hot.ready(start); else start(hot && hot.data ? hot.data : {});
+})();
+
+
+</script>
+</body>
+</html>

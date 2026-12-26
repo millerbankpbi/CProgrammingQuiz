@@ -1,0 +1,10 @@
+import json
+bank=json.load(open('bank.json',encoding='utf-8'))
+bj=json.dumps(bank,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
+js=''.join(open(f,encoding='utf-8').read()+'\n' for f in ['core.js','host.js','student.js','main.js'])
+js=js.replace('__BANK__',bj)
+assert '</script' not in js.lower()
+t=open('template.html',encoding='utf-8').read()
+t=t.replace('/*STYLE*/',open('style.css',encoding='utf-8').read()).replace('/*SCRIPT*/',js)
+open('index.html','w',encoding='utf-8').write(t)
+print('index.html',len(t),'bytes')
